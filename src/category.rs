@@ -284,7 +284,9 @@ fn categorize_global(native: &str) -> Category {
 
         "return_statement" | "return_expression" | "return" => Category::Return,
 
-        "try_statement" | "try_expression" | "begin_block" | "do_block" => Category::TryBlock,
+        // Not `do_block` or `begin_block`. Elixir's and Ruby's `do ... end` is an ordinary
+        // body, and Ruby's `begin_block` is `BEGIN { }`; neither handles an error.
+        "try_statement" | "try_expression" => Category::TryBlock,
 
         "call"
         | "call_expression"
@@ -713,6 +715,21 @@ mod non_code_coverage_tests {
                 "{language} {native}"
             );
         }
+    }
+
+    /// A `do ... end` body is not error handling. It was once mapped to `TryBlock`, which
+    /// named an Elixir expression body a "try" (intentumdiff-core playground sweep).
+    #[test]
+    fn a_do_block_is_not_a_try() {
+        for language in ["elixir", "ruby"] {
+            assert_eq!(
+                categorize("do_block", language),
+                Category::Unknown,
+                "{language}"
+            );
+        }
+        assert_eq!(categorize("begin_block", "ruby"), Category::Unknown);
+        assert_eq!(categorize("try_statement", "python"), Category::TryBlock);
     }
 
     /// `ALL` is hand-maintained beside the enum; a category added to one and not the other,
