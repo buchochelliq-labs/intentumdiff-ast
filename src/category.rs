@@ -185,6 +185,8 @@ fn categorize_for_language(native: &str, language: &str) -> Option<Category> {
         ("bash" | "powershell", "command") => Some(Category::Call),
         ("cmake", "normal_command") => Some(Category::Call),
         ("haskell", "infix") => Some(Category::BinaryOperation),
+        // Ruby's `binary` is `a + b`; Erlang's `binary` is a bitstring literal `<<1, 2>>`.
+        ("ruby", "binary") => Some(Category::BinaryOperation),
         // Python's `comparison_operator` is the whole comparison; PowerShell's is the
         // operator token alone.
         ("python", "comparison_operator") => Some(Category::Comparison),
@@ -328,7 +330,6 @@ fn categorize_global(native: &str) -> Category {
         "unary_expression" | "unary_operator" | "not_operator" => Category::UnaryOperation,
         "binary_expression"
         | "binary_operator"
-        | "binary"
         | "infix_expression"
         | "additive_expression"
         | "multiplicative_expression" => Category::BinaryOperation,
@@ -683,6 +684,7 @@ mod non_code_coverage_tests {
             ("command", "bash", Category::Call),
             ("normal_command", "cmake", Category::Call),
             ("comparison_operator", "python", Category::Comparison),
+            ("binary", "ruby", Category::BinaryOperation),
             ("variable", "puppet", Category::Identifier),
             ("sym_lit", "clojure", Category::Identifier),
             ("rule_set", "css", Category::Mapping),
@@ -694,6 +696,8 @@ mod non_code_coverage_tests {
         }
         for (native, language) in [
             ("function", "javascript"),
+            // An Erlang `binary` is a bitstring literal, not an operation.
+            ("binary", "erlang"),
             ("method", "java"),
             ("command", "dockerfile"),
             // PowerShell's `comparison_operator` is the operator token, not the comparison.
