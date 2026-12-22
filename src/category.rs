@@ -1,6 +1,6 @@
 //! The canonical vocabulary. See SPEC.md for the full 47-category schema and tiers.
 //!
-//! Only tier 1 is implemented; the rest are tracked as issues. Adding a category is
+//! Tier 1 and part of tier 2 are implemented; the rest are tracked as issues. Adding a category is
 //! additive by design — `Unknown` is a legitimate answer, so a partial vocabulary is
 //! honest rather than broken.
 
@@ -52,13 +52,31 @@ pub enum Category {
     Identifier,
     TypeReference,
     Import,
+    // ── Tier 2 (SPEC.md) ────────────────────────────────────────────────────
+    /// One formal parameter. The list that holds them stays `Unknown`.
+    ParameterDeclaration,
+    /// switch, match, case, when.
+    Switch,
+    /// throw, raise.
+    Throw,
+    /// not, negate, dereference.
+    UnaryOperation,
+    /// Arithmetic, concatenation, and any binary form whose grammar does not say which
+    /// kind it is. Most grammars emit one `binary_expression` for `+` and `==` alike, so
+    /// this is the honest answer for them; `Comparison` and `LogicalOperation` are used
+    /// only where the node type itself names the kind.
+    BinaryOperation,
+    /// ==, !=, <, >, where the grammar gives comparisons their own node type.
+    Comparison,
+    /// and, or, where the grammar gives them their own node type.
+    LogicalOperation,
     /// No category applies. Carries `native_type` so a consumer can still reason about it.
     Unknown,
 }
 
 impl Category {
     /// Every category, for policies that need to enumerate.
-    pub const ALL: [Category; 25] = [
+    pub const ALL: [Category; 32] = [
         Category::FunctionDeclaration,
         Category::ClassDeclaration,
         Category::Conditional,
@@ -83,6 +101,13 @@ impl Category {
         Category::Identifier,
         Category::TypeReference,
         Category::Import,
+        Category::ParameterDeclaration,
+        Category::Switch,
+        Category::Throw,
+        Category::UnaryOperation,
+        Category::BinaryOperation,
+        Category::Comparison,
+        Category::LogicalOperation,
         Category::Unknown,
     ];
 
@@ -149,6 +174,33 @@ fn categorize_for_language(native: &str, language: &str) -> Option<Category> {
         // `section`: a Markdown document section vs an INI/TOML `[section]` mapping.
         ("markdown" | "mdx", "section") => Some(Category::Section),
         ("ini" | "toml" | "cfg", "section") => Some(Category::Mapping),
+        ("latex", "section") => Some(Category::Section),
+        // The names below are too short to be global: `function` is a declaration in the
+        // Haskell and Q# trees but an expression elsewhere, `method` is Ruby's `def`, and
+        // `command` means "run this" only in a shell.
+        ("wat" | "wast", "func") => Some(Category::FunctionDeclaration),
+        ("haskell" | "qsharp", "function") => Some(Category::FunctionDeclaration),
+        ("qsharp", "operation") => Some(Category::FunctionDeclaration),
+        ("ruby", "method") => Some(Category::FunctionDeclaration),
+        ("bash" | "powershell", "command") => Some(Category::Call),
+        ("cmake", "normal_command") => Some(Category::Call),
+        ("haskell", "infix") => Some(Category::BinaryOperation),
+        // Ruby's `binary` is `a + b`; Erlang's `binary` is a bitstring literal `<<1, 2>>`.
+        ("ruby", "binary") => Some(Category::BinaryOperation),
+        // Python's `comparison_operator` is the whole comparison; PowerShell's is the
+        // operator token alone.
+        ("python", "comparison_operator") => Some(Category::Comparison),
+        ("haskell" | "powershell" | "puppet", "variable") => Some(Category::Identifier),
+        ("hcl" | "terraform", "variable_expr") => Some(Category::Identifier),
+        ("clojure", "sym_lit") => Some(Category::Identifier),
+        ("clojure", "vec_lit") => Some(Category::Sequence),
+        ("clojure", "num_lit" | "str_lit") => Some(Category::Literal),
+        // CSS: a rule is a selector owning declarations, and a declaration is `property: value`.
+        // `declaration` is a C declaration elsewhere, so it cannot be global.
+        ("css" | "scss", "rule_set") => Some(Category::Mapping),
+        ("css" | "scss", "declaration") => Some(Category::KeyValuePair),
+        ("proto", "message" | "service") => Some(Category::ClassDeclaration),
+        ("graphql", "type_definition") => Some(Category::ClassDeclaration),
         _ => None,
     }
 }
@@ -170,7 +222,13 @@ fn categorize_global(native: &str) -> Category {
         | "generator_function_declaration"
         | "generator_function"
         | "subroutine"
-        | "procedure" => Category::FunctionDeclaration,
+        | "procedure"
+        | "function_statement"
+        | "sub_statement"
+        | "procedure_declaration"
+        | "subroutine_declaration_statement"
+        | "async_function_declaration"
+        | "function_def" => Category::FunctionDeclaration,
 
         // Types that own members. Interfaces and traits are grouped here on purpose: for
         // structural reasoning "a named thing with members" is the useful distinction.
@@ -211,7 +269,18 @@ fn categorize_global(native: &str) -> Category {
         | "list_comprehension"
         | "set_comprehension"
         | "dictionary_comprehension"
-        | "generator_expression" => Category::Loop,
+        | "generator_expression"
+        | "foreach_statement"
+        | "enhanced_for_statement" => Category::Loop,
+
+        "switch_statement"
+        | "switch_expression"
+        | "match_statement"
+        | "match_expression"
+        | "case_statement"
+        | "when_expression" => Category::Switch,
+
+        "throw_statement" | "throw_expression" | "raise_statement" => Category::Throw,
 
         "return_statement" | "return_expression" | "return" => Category::Return,
 
@@ -226,7 +295,9 @@ fn categorize_global(native: &str) -> Category {
         | "invocation_expression"
         | "macro_invocation"
         | "new_expression"
-        | "object_creation_expression" => Category::Call,
+        | "object_creation_expression"
+        | "ambiguous_function_call_expression"
+        | "juxt_function_call" => Category::Call,
 
         "assignment"
         | "assignment_expression"
@@ -234,7 +305,38 @@ fn categorize_global(native: &str) -> Category {
         | "compound_assignment_expr"
         | "let_declaration"
         | "variable_declarator"
-        | "short_var_declaration" => Category::Assignment,
+        | "short_var_declaration"
+        // A declaration that binds a name is grouped with assignment, as `let_declaration`
+        // and `variable_declarator` already are. SPEC.md's `VariableDeclaration` would
+        // split them; moving existing types is a breaking change, so that is not done here.
+        | "variable_declaration"
+        | "lexical_declaration"
+        | "local_variable_declaration"
+        | "local_declaration"
+        | "var_declaration"
+        | "variable_assignment" => Category::Assignment,
+
+        "parameter"
+        | "formal_parameter"
+        | "parameter_declaration"
+        | "required_parameter"
+        | "optional_parameter"
+        | "simple_parameter"
+        | "typed_parameter"
+        | "default_parameter"
+        | "typed_default_parameter"
+        | "script_parameter" => Category::ParameterDeclaration,
+
+        "unary_expression" | "unary_operator" | "not_operator" => Category::UnaryOperation,
+        "binary_expression"
+        | "binary_operator"
+        | "infix_expression"
+        | "additive_expression"
+        | "multiplicative_expression" => Category::BinaryOperation,
+        "comparison_expression" | "equality_expression" | "relational_expression" => {
+            Category::Comparison
+        }
+        "logical_expression" | "boolean_operator" => Category::LogicalOperation,
 
         // ── Data. JSON/YAML/TOML/INI are not code: no functions, no calls, just
         // mappings, sequences and scalars. Every reference we surveyed (Codefang,
@@ -267,7 +369,38 @@ fn categorize_global(native: &str) -> Category {
         | "block_scalar"
         | "double_quote_scalar"
         | "single_quote_scalar"
-        | "setting_value" => Category::Literal,
+        | "setting_value"
+        // Literals as the code grammars name them.
+        | "literal"
+        | "literal_value"
+        | "string_literal"
+        | "string_lit"
+        | "interpreted_string_literal"
+        | "raw_string_literal"
+        | "string_literal_double_quotes"
+        | "double_quoted_string"
+        | "unquoted_string"
+        | "json_string"
+        | "encapsed_string"
+        | "template_string"
+        | "template_literal"
+        | "interpolated_string"
+        | "interpolated_string_expression"
+        | "interpolated_string_literal"
+        | "expandable_string_literal"
+        | "char_literal"
+        | "character_literal"
+        | "integer_literal"
+        | "int_literal"
+        | "decimal_integer_literal"
+        | "decimal_floating_point_literal"
+        | "float_literal"
+        | "number_literal"
+        | "numeric_literal"
+        | "boolean_literal"
+        | "none"
+        | "literalNumber"
+        | "literalString" => Category::Literal,
 
         // ── Markup. An XML element owns BOTH attributes and ordered children, which is
         // neither a mapping nor a sequence — it needs its own pair of categories.
@@ -315,14 +448,38 @@ fn categorize_global(native: &str) -> Category {
         | "key"
         | "property_identifier"
         | "section_name"
-        | "setting_name" => Category::Identifier,
-        "type_identifier" | "type_annotation" | "primitive_type" => Category::TypeReference,
+        | "setting_name"
+        | "scoped_identifier"
+        | "qualified_identifier"
+        | "namespace_identifier"
+        | "field_identifier"
+        | "shorthand_property_identifier"
+        | "variable_name" => Category::Identifier,
+        "type_identifier"
+        | "type_annotation"
+        | "primitive_type"
+        | "predefined_type"
+        | "integral_type"
+        | "boolean_type"
+        | "generic_type"
+        | "array_type"
+        | "slice_type"
+        | "reference_type"
+        | "union_type"
+        | "template_type"
+        | "type_expression" => Category::TypeReference,
         "import_statement"
         | "import_declaration"
         | "import_from_statement"
         | "use_declaration"
         | "require_call"
-        | "include_statement" => Category::Import,
+        | "include_statement"
+        | "preproc_include"
+        | "using_directive"
+        | "using_declaration"
+        | "use_statement"
+        | "require_directive"
+        | "include_directive" => Category::Import,
 
         _ => Category::Unknown,
     }
@@ -462,6 +619,121 @@ mod non_code_coverage_tests {
         assert_eq!(categorize("section", "toml"), Category::Mapping);
         assert_eq!(categorize("section", "markdown"), Category::Section);
         assert_eq!(categorize("section", "mdx"), Category::Section);
+    }
+
+    /// Tier 2, added from the 2026-12-22 coverage audit (intentumdiff-core
+    /// `docs/evidence/2026-12-22-canonical-ast-coverage`). Every name here was seen in a
+    /// real parser's output for the language given.
+    #[test]
+    fn tier_two_categories_cover_what_the_parsers_emit() {
+        for (native, language, want) in [
+            ("formal_parameter", "java", Category::ParameterDeclaration),
+            ("parameter", "rust", Category::ParameterDeclaration),
+            ("typed_parameter", "python", Category::ParameterDeclaration),
+            ("throw_statement", "javascript", Category::Throw),
+            ("case_statement", "bash", Category::Switch),
+            ("binary_expression", "go", Category::BinaryOperation),
+            ("binary_operator", "python", Category::BinaryOperation),
+            ("infix_expression", "scala", Category::BinaryOperation),
+            ("unary_expression", "rust", Category::UnaryOperation),
+            ("comparison_expression", "powershell", Category::Comparison),
+            (
+                "logical_expression",
+                "powershell",
+                Category::LogicalOperation,
+            ),
+            ("foreach_statement", "csharp", Category::Loop),
+            ("enhanced_for_statement", "java", Category::Loop),
+            (
+                "function_statement",
+                "powershell",
+                Category::FunctionDeclaration,
+            ),
+            (
+                "procedure_declaration",
+                "odin",
+                Category::FunctionDeclaration,
+            ),
+            (
+                "subroutine_declaration_statement",
+                "perl",
+                Category::FunctionDeclaration,
+            ),
+            ("lexical_declaration", "typescript", Category::Assignment),
+            ("variable_assignment", "make", Category::Assignment),
+            ("preproc_include", "c", Category::Import),
+            ("using_directive", "csharp", Category::Import),
+            ("string_literal", "java", Category::Literal),
+            ("int_literal", "go", Category::Literal),
+            ("scoped_identifier", "rust", Category::Identifier),
+            ("predefined_type", "typescript", Category::TypeReference),
+        ] {
+            assert_eq!(categorize(native, language), want, "{language} {native}");
+        }
+    }
+
+    /// Short names mean different things in different grammars, so they are mapped only
+    /// for the language that was checked and stay `Unknown` everywhere else.
+    #[test]
+    fn short_names_are_mapped_only_for_their_language() {
+        for (native, language, want) in [
+            ("func", "wat", Category::FunctionDeclaration),
+            ("function", "haskell", Category::FunctionDeclaration),
+            ("operation", "qsharp", Category::FunctionDeclaration),
+            ("method", "ruby", Category::FunctionDeclaration),
+            ("command", "bash", Category::Call),
+            ("normal_command", "cmake", Category::Call),
+            ("comparison_operator", "python", Category::Comparison),
+            ("binary", "ruby", Category::BinaryOperation),
+            ("variable", "puppet", Category::Identifier),
+            ("sym_lit", "clojure", Category::Identifier),
+            ("rule_set", "css", Category::Mapping),
+            ("declaration", "scss", Category::KeyValuePair),
+            ("message", "proto", Category::ClassDeclaration),
+            ("section", "latex", Category::Section),
+        ] {
+            assert_eq!(categorize(native, language), want, "{language} {native}");
+        }
+        for (native, language) in [
+            ("function", "javascript"),
+            // An Erlang `binary` is a bitstring literal, not an operation.
+            ("binary", "erlang"),
+            ("method", "java"),
+            ("command", "dockerfile"),
+            // PowerShell's `comparison_operator` is the operator token, not the comparison.
+            ("comparison_operator", "powershell"),
+            // A C declaration is not a key and a value.
+            ("declaration", "c"),
+            ("message", "po"),
+            ("variable", "make"),
+        ] {
+            assert_eq!(
+                categorize(native, language),
+                Category::Unknown,
+                "{language} {native}"
+            );
+        }
+    }
+
+    /// `ALL` is hand-maintained beside the enum; a category added to one and not the other,
+    /// or listed twice, would silently skew every policy that enumerates it.
+    #[test]
+    fn every_category_is_listed_once() {
+        let mut all = Category::ALL.to_vec();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), Category::ALL.len());
+        for added in [
+            Category::ParameterDeclaration,
+            Category::Switch,
+            Category::Throw,
+            Category::UnaryOperation,
+            Category::BinaryOperation,
+            Category::Comparison,
+            Category::LogicalOperation,
+        ] {
+            assert!(Category::ALL.contains(&added), "{added:?}");
+        }
     }
 
     #[test]

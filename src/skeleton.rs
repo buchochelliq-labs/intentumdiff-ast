@@ -68,6 +68,13 @@ fn tag(category: Category) -> &'static str {
         Category::Identifier => "id",
         Category::TypeReference => "type",
         Category::Import => "import",
+        Category::ParameterDeclaration => "param",
+        Category::Switch => "switch",
+        Category::Throw => "throw",
+        Category::UnaryOperation => "unary",
+        Category::BinaryOperation => "binary",
+        Category::Comparison => "cmp",
+        Category::LogicalOperation => "logic",
         Category::Unknown => "_",
         // Deliberately EXHAUSTIVE, no catch-all. #[non_exhaustive] only binds downstream
         // crates, so within this one the compiler can enforce that every new category is
@@ -80,7 +87,17 @@ fn tag(category: Category) -> &'static str {
 fn is_salient(category: Category) -> bool {
     !matches!(
         category,
-        Category::Unknown | Category::Identifier | Category::Literal | Category::TypeReference
+        Category::Unknown
+            | Category::Identifier
+            | Category::Literal
+            | Category::TypeReference
+            // Operands and signatures, not control flow. Rendering them would change every
+            // existing skeleton and bury the shape under its expressions.
+            | Category::ParameterDeclaration
+            | Category::UnaryOperation
+            | Category::BinaryOperation
+            | Category::Comparison
+            | Category::LogicalOperation
     )
 }
 
