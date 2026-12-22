@@ -39,6 +39,11 @@ and two of the three are copyleft, which an MIT open-core product cannot take on
 47 categories in eight groups. `TIER` marks the first tranche — the minimum that makes
 structural intent legible.
 
+Implemented so far: all of tier 1, and from tier 2 `ParameterDeclaration`, `Switch`, `Throw`,
+`UnaryOperation`, `BinaryOperation`, `Comparison` and `LogicalOperation`. Most grammars emit
+one `binary_expression` for `+` and `==` alike, so such a node is a `BinaryOperation`;
+`Comparison` and `LogicalOperation` are used only where the grammar's node type names the kind.
+
 ### Declarations
 | Category | Tier | Covers |
 |---|---|---|
