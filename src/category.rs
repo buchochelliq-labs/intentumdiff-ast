@@ -165,6 +165,29 @@ pub fn categorize(native: &str, language: &str) -> Category {
     categorize_global(native)
 }
 
+/// Categorise a node whose meaning depends on the word it starts with, not on its type.
+///
+/// Some grammars have no declaration syntax of their own. In Elixir `def add(a, b) do ... end`
+/// parses as a `call` to the macro `def`, exactly like `add(1, 2)`, so the node type alone
+/// can only ever say [`Category::Call`]. `head` is the word the node starts with (the call's
+/// target). Where the language gives that word a fixed meaning the answer is the construct it
+/// declares; otherwise this is [`categorize`].
+///
+/// Only a language's own special forms are listed. A user-defined macro is a call, and stays
+/// one.
+pub fn categorize_with_head(native: &str, language: &str, head: &str) -> Category {
+    match (language, native, head) {
+        (
+            "elixir",
+            "call",
+            "def" | "defp" | "defmacro" | "defmacrop" | "defguard" | "defguardp",
+        ) => Category::FunctionDeclaration,
+        ("elixir", "call", "defmodule" | "defprotocol" | "defimpl") => Category::ClassDeclaration,
+        ("elixir", "call", "import" | "alias" | "require" | "use") => Category::Import,
+        _ => categorize(native, language),
+    }
+}
+
 /// Overrides for native types whose meaning depends on the grammar that produced them.
 ///
 /// Keep this small and evidenced. Every entry should name the real collision it resolves —
@@ -199,6 +222,11 @@ fn categorize_for_language(native: &str, language: &str) -> Option<Category> {
         // `declaration` is a C declaration elsewhere, so it cannot be global.
         ("css" | "scss", "rule_set") => Some(Category::Mapping),
         ("css" | "scss", "declaration") => Some(Category::KeyValuePair),
+        // SCSS: `@mixin name { }` defines a reusable block and `@include name` invokes it.
+        // `include_statement` is a file include elsewhere (the global table's `Import`); in
+        // SCSS it brings in no file, so calling it an import would be a wrong answer.
+        ("scss", "mixin_statement") => Some(Category::FunctionDeclaration),
+        ("scss", "include_statement") => Some(Category::Call),
         ("proto", "message" | "service") => Some(Category::ClassDeclaration),
         ("graphql", "type_definition") => Some(Category::ClassDeclaration),
         _ => None,
@@ -730,6 +758,42 @@ mod non_code_coverage_tests {
         }
         assert_eq!(categorize("begin_block", "ruby"), Category::Unknown);
         assert_eq!(categorize("try_statement", "python"), Category::TryBlock);
+    }
+
+    /// An SCSS `@include` invokes a mixin; it was mapped to `Import` through the global
+    /// table, which reported a mixin call as an import (intentumdiff-core playground sweep).
+    #[test]
+    fn an_scss_include_is_a_call_and_a_mixin_is_a_declaration() {
+        assert_eq!(categorize("include_statement", "scss"), Category::Call);
+        assert_eq!(
+            categorize("mixin_statement", "scss"),
+            Category::FunctionDeclaration
+        );
+        // Elsewhere an include still brings in a file.
+        assert_eq!(categorize("include_statement", "php"), Category::Import);
+        assert_eq!(categorize("mixin_statement", "python"), Category::Unknown);
+    }
+
+    /// Elixir declares with macros, so `def` and `add(1, 2)` are the same node type.
+    #[test]
+    fn an_elixir_special_form_is_what_it_declares() {
+        let head = |head| categorize_with_head("call", "elixir", head);
+        assert_eq!(head("def"), Category::FunctionDeclaration);
+        assert_eq!(head("defp"), Category::FunctionDeclaration);
+        assert_eq!(head("defmodule"), Category::ClassDeclaration);
+        assert_eq!(head("import"), Category::Import);
+        // A user's own function or macro is a call.
+        assert_eq!(head("add"), Category::Call);
+        assert_eq!(head("define_route"), Category::Call);
+        // The head means nothing on another node type or in another language.
+        assert_eq!(
+            categorize_with_head("identifier", "elixir", "def"),
+            Category::Identifier
+        );
+        assert_eq!(
+            categorize_with_head("call", "python", "def"),
+            categorize("call", "python")
+        );
     }
 
     /// `ALL` is hand-maintained beside the enum; a category added to one and not the other,
