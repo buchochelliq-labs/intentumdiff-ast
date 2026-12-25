@@ -1,0 +1,178 @@
+# Declarations, types and refactorings: draft spec v1
+
+Status: draft for review, 25 December 2026. Nothing here is implemented. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
+
+## 1. Purpose
+
+Describe what the engine must know about code to recognise a refactoring as well as [RefactoringMiner](https://github.com/tsantalis/RefactoringMiner) does, in more languages, and to say when a refactoring also changes behaviour.
+
+"In line with", "compatible" and "better" mean:
+
+| Word | Meaning here |
+| --- | --- |
+| In line | On the same commits, precision and recall for a refactoring type are no more than 2 points below RefactoringMiner's |
+| Compatible | Our results can be exported in RefactoringMiner's JSON shape, with its type names |
+| Better | A result it does not offer, or a higher measured score on cases neither tool was tuned on |
+
+None of these is claimed today.
+
+## 2. What RefactoringMiner provides
+
+No formal specification of its tree was found in the 3.2.1 repository. The facts below come from its source, README and design notes. It is MIT licensed, so its design can be studied and reused with attribution.
+
+| Part | RefactoringMiner | IntentumDiff today |
+| --- | --- | --- |
+| Shared tree | `LangASTNode` types, used for some languages. Others go straight to its declaration model | UAST: 32 categories in code, 47 planned |
+| Declarations | Classes, methods, attributes, parameters, modifiers, annotations | A function or class category, plus facts. No declaration model |
+| Types | One `UMLType`. Its own notes record type changes it loses, and a redesign | Raw parser nodes, not modelled |
+| Mapping | Many-to-many between old and new nodes | One-to-one |
+| Refactorings | 115 types listed in its README | Four kinds produced within a file: `RENAME_SYMBOL`, `RENAME_VARIABLE`, `CHANGE_SIGNATURE`, `EXTRACT_FUNCTION`. Moves, splits and renames across files are separate |
+| Purity | Checks 9 method refactorings for overlapping behaviour changes | No verdict |
+| Languages | Java, Kotlin, Python, JavaScript, TypeScript, C, C++ | About 75 parsers, at very different depth |
+
+## 3. Layers
+
+Each layer reads only the one before it. Missing detail in one language must not produce a wrong answer in the next layer.
+
+1. **Native tree.** What the parser emits. Unchanged.
+2. **UAST.** Categories and roles. Unchanged rule: no names or literals, so it stays safe to share.
+3. **Declarations.** Named things, their owner and their signature. **Contains names**, so it is a separate structure and is never added to the UAST.
+4. **Types.** The types used by declarations.
+5. **Mapping.** Which old parts correspond to which new parts.
+6. **Refactorings.** Named, evidenced conclusions drawn from the mapping.
+
+## 4. Declarations
+
+```jsonc
+{
+  "kind": "method",               // module | class | interface | enum | record | function |
+                                  // method | constructor | field | parameter | variable | type_alias
+  "name": "get",
+  "owner": "Store",               // qualified name of the container, or null
+  "visibility": "public",         // public | protected | internal | private | unknown
+  "modifiers": ["static"],        // sorted, from a fixed list
+  "annotations": [{ "name": "Override", "arguments": "" }],
+  "parameters": [ /* declarations, in order */ ],
+  "type": { /* section 5; the return type of a callable */ },
+  "supertypes": [ /* section 5 */ ],
+  "throws": [ /* section 5 */ ],
+  "body": { "start_line": 3, "start_col": 4, "end_line": 6, "end_col": 5 },
+  "position": { "start_line": 2, "start_col": 2, "end_line": 6, "end_col": 5 },
+  "known": ["visibility", "type"] // the fields this language's mapping can fill
+}
+```
+
+Rules:
+
+1. A field that cannot be filled is absent from `known`. Absent means "not known", never "none".
+2. Free functions belong to a `module` declaration, so moves between modules and classes use one rule.
+3. An `impl` block, extension or partial class adds members to the type it names.
+4. Positions keep the engine's convention: rows from 0, columns in UTF-8 bytes from 0.
+
+## 5. Types
+
+A type is a **core** inside zero or more **operators**. RefactoringMiner's December 2026 design note reached the same shape after text comparison lost real changes.
+
+```jsonc
+{
+  "operators": ["nullable", "array"],  // outermost first: reference | pointer | array | nullable |
+                                       // optional | readonly | const | volatile | variadic
+  "core": {
+    "kind": "named",                   // named | tuple | function | union | intersection | literal | unknown
+    "name": "List",
+    "arguments": [ /* types */ ]
+  },
+  "position": { }
+}
+```
+
+Rules:
+
+1. Build types from parser nodes, never by splitting text.
+2. Compare the **cores** to decide whether two declarations match. Compare **everything** to decide whether the type changed.
+3. An `unknown` core keeps its normalised source text. Two different texts are a change.
+4. `Optional[X]`, `X | None` and `X?` are equal only within one language, and only by a documented rule.
+
+## 6. Mapping
+
+```jsonc
+{
+  "old": ["0.2.1", "0.4.1"],   // one or more old nodes
+  "new": ["0.1.1"],            // one or more new nodes
+  "relation": "same",          // same | changed
+  "replacements": [            // what differs inside a changed pair
+    { "kind": "variable", "old": "i", "new": "k" }
+  ]
+}
+```
+
+Rules:
+
+1. Both sides may hold several nodes. Two duplicates replaced by one extracted function is a two-to-one mapping.
+2. The existing one-to-one result stays available, so current consumers do not change.
+3. Work is bounded. When the limit is reached the result says so.
+4. The same input always gives the same mapping.
+
+## 7. Refactoring records
+
+```jsonc
+{
+  "type": "EXTRACT_FUNCTION",
+  "old": [{ "path": "a.py", "position": { }, "role": "source" }],
+  "new": [{ "path": "a.py", "position": { }, "role": "extracted" }],
+  "mappings": [0, 3],
+  "behaviour": "changed",      // unchanged_by_rule | changed | unknown
+  "behaviour_evidence": ["literal 2 became 3 inside the moved code"],
+  "changes": [4]               // the ordinary changes this record explains
+}
+```
+
+Rules:
+
+1. **A refactoring never hides a change.** Every difference inside the moved or extracted code is still reported.
+2. `unchanged_by_rule` needs a named rule for every replacement. It is not a claim that the whole program behaves the same.
+3. If any replacement has no rule, the answer is `unknown`.
+4. No record is better than a doubtful one. Show the plain changes instead.
+
+### Order of work
+
+| Tier | Types | Needs |
+| --- | --- | --- |
+| 1 | Extract and inline function, extract and inline variable, rename function, parameter, field, class and variable, move function | Declarations, mapping |
+| 2 | Pull up, push down, extract and move, move and rename, add, remove and reorder parameter, change of parameter, return, field and variable type | Types, class hierarchy |
+| 3 | Extract, split and merge of classes and functions, modifier and annotation changes, thrown types | Many-to-many mapping |
+| 4 | Loop to pipeline, conditional to ternary, split and merge conditionals, other rewrites | A rule for each rewrite |
+| Later | Test-framework types, and types that exist only in Java | Demand |
+
+## 8. Compatibility export
+
+| RefactoringMiner JSON | Source here |
+| --- | --- |
+| `type` | A fixed name table, such as `EXTRACT_FUNCTION` to `Extract Method` |
+| `leftSideLocations`, `rightSideLocations` | `old`, `new` |
+| `startLine`, `endLine` | Row plus 1 |
+| `startColumn`, `endColumn` | Converted from UTF-8 bytes. The exact convention must be checked against real output, including non-ASCII lines |
+| `codeElementType` | A fixed table from `kind` |
+| `description`, `codeElement` | Generated here. Wording is not promised to be identical |
+
+A type with no RefactoringMiner name is left out of the export and counted in a summary. `behaviour` is an extra field.
+
+## 9. Conformance
+
+A language supports a layer only when all of these hold:
+
+- Reformatting a file does not change its declarations, types or mapping
+- Every declaration position selects the declaration's own text
+- `known` is documented for the language
+- Each tier 1 type has at least five true cases and five look-alikes that must not be reported
+- Precision and recall are published with their denominators
+
+## 10. Open questions
+
+1. Should the declaration model live in intentumdiff-ast or in core? This draft assumes intentumdiff-ast, with core as the user.
+2. Should `behaviour` start as experimental in the public output?
+3. Which languages come first? This draft assumes Python, Java and TypeScript.
+
+## Out of scope
+
+Diffs between two languages, such as Java to Kotlin. C# and Rust, where RefactoringMiner has design work under way but does not list support.
