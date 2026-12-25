@@ -53,6 +53,8 @@ Early. Tier-1 categories are implemented; the vocabulary and roles are tracked a
 `Unknown` is a legitimate answer, so a partial vocabulary is honest rather than broken.
 
 See [SPEC.md](SPEC.md) for the schema and design rules.
+[REFACTORING_SPEC.md](REFACTORING_SPEC.md) is a draft of the layers above it: declarations, types,
+mapping and refactorings.
 
 ## Prior art
 
