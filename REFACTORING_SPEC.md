@@ -32,7 +32,9 @@ No formal specification of its tree was found in the 3.2.1 repository. The facts
 
 ## 3. Layers
 
-Each layer reads only the one before it. Missing detail in one language must not produce a wrong answer in the next layer.
+Each layer builds on the ones before it. Declarations and types also read the native tree and the source text, because the UAST holds no names. The structures they produce stay separate from the UAST.
+
+Missing detail in one language must not produce a wrong answer in the next layer.
 
 1. **Native tree.** What the parser emits. Unchanged.
 2. **UAST.** Categories and roles. Unchanged rule: no names or literals, so it stays safe to share.
