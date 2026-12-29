@@ -310,16 +310,18 @@ fn parameter(out: &Collector, node: &Node) -> Declaration {
 fn fields(out: &mut Collector, node: &Node, owner: usize) {
     let items = out.reader.items(node, &["modifiers"]);
     let mut head = header(out, &items);
-    let first = head
+    // A declarator that is only a name can arrive as that name, so the first one is either a
+    // node or what stands before the first `,` or `;`, whichever comes first.
+    let node_at = head
         .rest
         .iter()
-        .position(|i| i.is_kind(&["variable_declarator"]))
-        // A declarator that is only a name arrives as that name.
-        .or_else(|| {
-            find(head.rest, ",")
-                .or(find(head.rest, ";"))?
-                .checked_sub(1)
-        });
+        .position(|i| i.is_kind(&["variable_declarator"]));
+    let name_at = head
+        .rest
+        .iter()
+        .position(|i| i.is(",") || i.is(";"))
+        .and_then(|end| end.checked_sub(1));
+    let first = node_at.into_iter().chain(name_at).min();
     let Some(first) = first else { return };
     let ty = out.reader.type_ref(&head.rest[..first]);
     let end = find(head.rest, ";").unwrap_or(head.rest.len());

@@ -45,6 +45,7 @@ const SAMPLES: &[(&str, &str, &str)] = &[
 const LISTED: &[(&str, &str)] = &[
     ("python", "sample.py"),
     ("java", "Sample.java"),
+    ("java", "Names.java"),
     ("typescript", "sample.ts"),
     ("typescript", "exports.ts"),
 ];
