@@ -236,7 +236,7 @@ fn callable(out: &mut Collector, node: &Node, kind: Kind, owner: usize) -> usize
         };
     }
     declaration.ty = out.reader.type_ref(ty);
-    add_dimensions(out, &mut declaration, after);
+    add_dimensions(out, &mut declaration, after, node);
     for item in after {
         match item {
             Item::Node(n) if n.kind == "throws" => {
@@ -256,7 +256,7 @@ fn callable(out: &mut Collector, node: &Node, kind: Kind, owner: usize) -> usize
 }
 
 /// `int a[]` and `int f()[]` write part of the type after the name.
-fn add_dimensions(out: &Collector, declaration: &mut Declaration, after: &[Item]) {
+fn add_dimensions(out: &Collector, declaration: &mut Declaration, after: &[Item], node: &Node) {
     let Some(ty) = &mut declaration.ty else {
         return;
     };
@@ -274,15 +274,20 @@ fn add_dimensions(out: &Collector, declaration: &mut Declaration, after: &[Item]
     if count == 0 {
         return;
     }
-    // The component drops `int[]` as a whole, so that is not modelled. `int a[]` is the same
-    // type and must not look like another one.
-    const DROPPED: &[&str] = &["byte", "short", "int", "long", "char", "float", "double"];
-    if ty
+    // Some versions of the component drop `int[]` as a whole, so that is not modelled there.
+    // `int a[]` is the same type and must not look like another one. They drop `int` too,
+    // which is how to tell.
+    const BUILT_IN: &[&str] = &["byte", "short", "int", "long", "char", "float", "double"];
+    let start = out
+        .reader
+        .offset_of(ty.position.start_line, ty.position.start_col);
+    let kept = node.children.iter().any(|c| c.start == start);
+    let built_in = ty
         .core
         .name
         .as_deref()
-        .is_some_and(|n| DROPPED.contains(&n))
-    {
+        .is_some_and(|n| BUILT_IN.contains(&n));
+    if built_in && !kept {
         ty.core.kind = CoreKind::Unknown;
         ty.core.name = None;
     }
@@ -323,7 +328,7 @@ fn parameter(out: &Collector, node: &Node) -> Declaration {
     } else if let Some(at) = rest.iter().rposition(|i| i.word().is_some()) {
         out.reader.set_name(&mut parameter, &rest[at]);
         parameter.ty = out.reader.type_ref(&rest[..at]);
-        add_dimensions(out, &mut parameter, &rest[at + 1..]);
+        add_dimensions(out, &mut parameter, &rest[at + 1..], node);
     }
     parameter.finish();
     parameter
@@ -364,7 +369,7 @@ fn fields(out: &mut Collector, node: &Node, owner: usize) {
             token => vec![token],
         };
         out.reader.set_name(&mut field, &parts[0]);
-        add_dimensions(out, &mut field, &parts[1..]);
+        add_dimensions(out, &mut field, &parts[1..], node);
         let index = out.push(field, owner);
         if let Item::Node(n) = declarator[0] {
             children(out, n, index);

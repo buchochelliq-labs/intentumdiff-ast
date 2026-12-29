@@ -149,17 +149,26 @@ fn types_have_the_expected_structure() {
 
 #[test]
 fn brackets_after_the_name_make_the_same_type() {
-    let source = "type_edits/arrays.java";
-    let found = declarations(&tree(&format!("{source}.json")), &read(source), "java").unwrap();
-    let ty = |name: &str| named(&found, name).ty.as_ref().unwrap();
-    for (before, after) in [("a", "b"), ("c", "d"), ("e", "f")] {
-        assert_eq!(
-            TypeChange::between(Some(ty(before)), Some(ty(after))),
-            None,
-            "{before} and {after}"
-        );
+    // The full tree keeps `int` and `int[]`; the pinned component drops both.
+    for (recorded, dropped) in [("arrays.java.json", true), ("arrays.java.full.json", false)] {
+        let tree = tree(&format!("type_edits/{recorded}"));
+        let found = declarations(&tree, &read("type_edits/arrays.java"), "java").unwrap();
+        let ty = |name: &str| named(&found, name).ty.as_ref().unwrap();
+        for (before, after) in [("a", "b"), ("c", "d"), ("e", "f")] {
+            assert_eq!(
+                TypeChange::between(Some(ty(before)), Some(ty(after))),
+                None,
+                "{recorded}: {before} and {after}"
+            );
+        }
+        let expected = if dropped {
+            ["unknown int[]", "unknown int[][]", "array String"]
+        } else {
+            ["array int", "array array int", "array String"]
+        };
+        assert_eq!([ty("a"), ty("c"), ty("e")].map(show), expected);
+        assert!(!ty("a").is_same_type(ty("c")));
+        // Nothing in the model can hold the annotation, so this is not simply `String[]`.
+        assert_eq!(ty("g").core.kind, CoreKind::Unknown);
     }
-    assert!(!ty("a").is_same_type(ty("c")));
-    // Nothing in the model can hold the annotation, so this is not simply `String[]`.
-    assert_eq!(ty("g").core.kind, CoreKind::Unknown);
 }

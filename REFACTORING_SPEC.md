@@ -133,7 +133,7 @@ Rules:
 | Language | Unknown |
 | --- | --- |
 | Python | Calls and other expressions, quoted text that is more than a name, the values in `Annotated` |
-| Java | Arrays of a primitive type other than `boolean`: the component drops them. Annotated types |
+| Java | Arrays of a primitive type other than `boolean`, until a component is pinned that keeps them. Annotated types |
 | TypeScript | Object types, `keyof`, `typeof`, indexed, conditional and mapped types, type predicates, template strings with a type in them, functions with type parameters |
 
 ## 6. Mapping
