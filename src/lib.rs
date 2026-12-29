@@ -27,6 +27,7 @@
 //! layer over UAST possible later.
 
 pub mod category;
+mod grammar;
 pub mod role;
 pub mod skeleton;
 pub mod structural;
@@ -41,6 +42,7 @@ pub use role::{roles_for_native, Role};
 pub use skeleton::skeleton;
 pub use token::TokenPolicy;
 
+use grammar::Place;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap; // BTree, not Hash: props must serialise deterministically
                                 // or two identical trees would not compare equal.
@@ -85,9 +87,6 @@ pub struct UastNode {
     /// is `Function` + `[Anonymous]`, not a separate `LambdaExpression` category, so
     /// "is this a function?" stays one comparison instead of an enumeration.
     ///
-    /// NOTE the deliberate omission: unlike Codefang and Babelfish there is no `token`
-    /// field carrying source text. Categories, roles and structural props only — that is
-    /// exactly what lets a UAST be sent somewhere raw source cannot go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roles: Vec<Role>,
     /// Literal source text, carried ONLY where [`TokenPolicy`] permits it for this node's
@@ -194,54 +193,75 @@ pub fn normalize<T: SourceTree>(tree: &T, language: &str) -> UastNode {
 /// Structure is identical whatever the policy; only [`UastNode::token`] varies. That
 /// property is what lets one normalisation serve both a local consumer and a cloud one.
 pub fn normalize_with<T: SourceTree>(tree: &T, language: &str, policy: &TokenPolicy) -> UastNode {
-    let mut root = UastNode::new(tree.node_type(), language, tree.span());
-    apply_token(&mut root, tree, policy);
-    apply_source_roles(&mut root, tree);
-    root.children = normalize_children(tree, language, policy);
-    // Tail position is a property of the FINISHED tree: it needs wrappers already collapsed
-    // and every child in place, so it runs last rather than during the walk.
-    structural::mark_early_exits(&mut root);
-    root
+    // The root is never collapsed, and whatever it is, nothing follows it.
+    build(tree, Place::root(), language, policy, true)
 }
 
-fn apply_token<T: SourceTree>(node: &mut UastNode, source: &T, policy: &TokenPolicy) {
+/// Normalise one node that keeps its own level. `in_tail` is whether anything still runs
+/// after it in the enclosing function: see [`structural`].
+fn build<T: SourceTree>(
+    source: &T,
+    place: Place<'_, T>,
+    language: &str,
+    policy: &TokenPolicy,
+    in_tail: bool,
+) -> UastNode {
+    let native = source.node_type();
+    let mut node = UastNode::new(native, language, source.span());
+    // The name alone decided the category above; the tree can know better.
+    node.category = grammar::category_in_tree(source, place, language);
+    node.roles = grammar::roles_in_language(native, language, node.category);
     if policy.permits(node.category) {
-        node.token = source.token().map(str::to_owned);
+        node.token = source
+            .token()
+            .filter(|text| !token::discloses_denied(source, place, text, language, policy))
+            .map(str::to_owned);
     }
-}
-
-/// Roles that need the SOURCE tree, decided before its detail is normalised away.
-///
-/// Negation lives in the operator, and wrapper collapse plus categorisation discard exactly
-/// that, so it has to be read here rather than recovered from the finished UAST.
-fn apply_source_roles<T: SourceTree>(node: &mut UastNode, source: &T) {
+    // Negation lives in the operator, and wrapper collapse plus categorisation discard
+    // exactly that, so it is read here rather than recovered from the finished tree.
     if node.category == Category::Conditional
         && structural::condition_is_negated(source)
-        && !node.roles.contains(&Role::Negated)
+        && !node.has_role(Role::Negated)
     {
         node.roles.push(Role::Negated);
     }
+    if node.category == Category::Return && !in_tail {
+        node.roles.push(Role::EarlyExit);
+    }
+    build_children(
+        source,
+        place,
+        Some(node.category),
+        language,
+        policy,
+        in_tail,
+        &mut node.children,
+    );
+    node
 }
 
-fn normalize_children<T: SourceTree>(
-    tree: &T,
+/// Normalise the children of `source` into `out`, splicing scaffolding through.
+///
+/// `category` is `None` when `source` itself collapsed and so has no meaning of its own.
+fn build_children<T: SourceTree>(
+    source: &T,
+    place: Place<'_, T>,
+    category: Option<Category>,
     language: &str,
     policy: &TokenPolicy,
-) -> Vec<UastNode> {
-    let mut out = Vec::new();
-    for child in tree.children() {
-        if is_wrapper_type(child.node_type()) {
-            // Splice through: the wrapper itself is not a level of meaning.
-            out.extend(normalize_children(child, language, policy));
+    in_tail: bool,
+    out: &mut Vec<UastNode>,
+) {
+    let inside = place.inside(source, language);
+    let children = source.children();
+    let tails = structural::tail_positions(source, category, &children, language, in_tail);
+    for (child, tail) in children.into_iter().zip(tails) {
+        if grammar::is_scaffolding(child, language) {
+            build_children(child, inside, None, language, policy, tail, out);
         } else {
-            let mut node = UastNode::new(child.node_type(), language, child.span());
-            apply_token(&mut node, child, policy);
-            apply_source_roles(&mut node, child);
-            node.children = normalize_children(child, language, policy);
-            out.push(node);
+            out.push(build(child, inside, language, policy, tail));
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -741,5 +761,52 @@ mod tests {
         let u = normalize(&tree, "python");
         assert_eq!(u.count(Category::Call), 2);
         assert_eq!(u.count(Category::Conditional), 1);
+    }
+
+    #[test]
+    fn a_denied_child_carries_nothing_even_when_its_parent_carries_a_token() {
+        let tree = T {
+            t: "function_definition",
+            tok: Some("def"),
+            c: vec![tok("identifier", "charge_customer")],
+        };
+        let policy = TokenPolicy::none().allow(Category::FunctionDeclaration);
+        let u = normalize_with(&tree, "python", &policy);
+        assert_eq!(u.token.as_deref(), Some("def"));
+        assert_eq!(u.children[0].token, None);
+    }
+
+    #[test]
+    fn a_parent_does_not_disclose_the_child_it_contains() {
+        // The token of an assignment is its whole source, literal included.
+        let tree = T {
+            t: "assignment",
+            tok: Some("key = \"sk-live-SECRET\""),
+            c: vec![
+                tok("identifier", "key"),
+                n("block", vec![tok("string", "\"sk-live-SECRET\"")]),
+            ],
+        };
+        for policy in [
+            TokenPolicy::all().deny(Category::Literal),
+            TokenPolicy::none().allow(Category::Assignment),
+        ] {
+            let u = normalize_with(&tree, "python", &policy);
+            assert!(
+                tokens(&u).iter().all(|t| !t.contains("SECRET")),
+                "leaked: {:?}",
+                tokens(&u)
+            );
+        }
+        let all = normalize_with(&tree, "python", &TokenPolicy::all());
+        assert!(all.token.is_some(), "nothing is withheld under all()");
+        // A denied leaf without text cannot be checked, so the parent stays silent.
+        let unchecked = T {
+            t: "assignment",
+            tok: Some("key = 1"),
+            c: vec![leaf("integer")],
+        };
+        let policy = TokenPolicy::none().allow(Category::Assignment);
+        assert_eq!(normalize_with(&unchecked, "python", &policy).token, None);
     }
 }

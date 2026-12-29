@@ -52,13 +52,17 @@ TokenPolicy::signatures()                    // names and types, never values
 TokenPolicy::all().deny(Category::Literal)   // everything except literal values
 ```
 
+A denied value is also withheld from the nodes around it: the text of `key = "secret"` contains the
+literal, so the assignment carries no token either.
+
 **No tree-sitter dependency.** The normaliser takes anything implementing `SourceTree`
 — `(type, span, children)` — so the vocabulary stays independent of any parser generator,
 and usable from a wasm component where a C dependency is not.
 
 ## Status
 
-Early. Tier-1 categories are implemented; the vocabulary and roles are tracked as issues.
+Early. Most of the vocabulary is implemented and checked against the output of 75 languages' parsers;
+the rest, and the roles, are tracked as issues.
 `Unknown` is a legitimate answer, so a partial vocabulary is honest rather than broken.
 
 See [SPEC.md](SPEC.md) for the schema and design rules.

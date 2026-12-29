@@ -1,6 +1,6 @@
 //! The canonical vocabulary. See SPEC.md for the full 47-category schema and tiers.
 //!
-//! Tier 1 and part of tier 2 are implemented; the rest are tracked as issues. Adding a category is
+//! Tier 1 and most of tiers 2 and 3 are implemented; the rest are tracked as issues. Adding a category is
 //! additive by design — `Unknown` is a legitimate answer, so a partial vocabulary is
 //! honest rather than broken.
 
@@ -70,13 +70,36 @@ pub enum Category {
     Comparison,
     /// and, or, where the grammar gives them their own node type.
     LogicalOperation,
+    /// catch, except, rescue.
+    CatchClause,
+    /// finally, ensure.
+    FinallyClause,
+    Break,
+    Continue,
+    Yield,
+    Await,
+    /// assert.
+    Assertion,
+    /// `a.b`, `a->b`.
+    MemberAccess,
+    /// `a[i]`, a slice.
+    IndexAccess,
+    /// A type conversion.
+    Cast,
+    /// A decorator, an attribute on a declaration, an annotation.
+    Annotation,
+    Comment,
+    /// A declarative block that describes a thing to exist (Terraform, Puppet).
+    ResourceBlock,
+    /// The title line of a document section. The [`Category::Section`] is what it heads.
+    Heading,
     /// No category applies. Carries `native_type` so a consumer can still reason about it.
     Unknown,
 }
 
 impl Category {
     /// Every category, for policies that need to enumerate.
-    pub const ALL: [Category; 32] = [
+    pub const ALL: [Category; 46] = [
         Category::FunctionDeclaration,
         Category::ClassDeclaration,
         Category::Conditional,
@@ -108,6 +131,20 @@ impl Category {
         Category::BinaryOperation,
         Category::Comparison,
         Category::LogicalOperation,
+        Category::CatchClause,
+        Category::FinallyClause,
+        Category::Break,
+        Category::Continue,
+        Category::Yield,
+        Category::Await,
+        Category::Assertion,
+        Category::MemberAccess,
+        Category::IndexAccess,
+        Category::Cast,
+        Category::Annotation,
+        Category::Comment,
+        Category::ResourceBlock,
+        Category::Heading,
         Category::Unknown,
     ];
 
@@ -145,6 +182,43 @@ pub fn is_wrapper_type(native: &str) -> bool {
             | "begin_statement"
             | "end_statement"
             | "statement"
+            // Bodies under other names. Go puts a `statement_list` inside every `block`.
+            | "statement_list"
+            | "indented_block"
+            | "body_statement"
+            | "block_body"
+            | "do_group"
+            | "then"
+            | "function_body"
+            | "function_expression_body"
+            | "constructor_body"
+            | "class_body"
+            | "interface_body"
+            | "enum_body"
+            | "message_body"
+            | "switch_body"
+            | "switch_block"
+            | "match_block"
+            | "case_block"
+            | "script_block_body"
+            // YAML wraps every value in one of these, and every list entry in an item. JSON
+            // has neither, and the same document must normalise the same way.
+            | "flow_node"
+            | "block_node"
+            | "block_sequence_item"
+            | "flow_sequence_item"
+            // An HTML or JSX tag is the outline of an element. The element owns its
+            // attributes, as it does in XML.
+            | "start_tag"
+            | "self_closing_tag"
+            | "jsx_opening_element"
+            | "jsx_closing_element"
+            // The text of a string, a paragraph or a code block, inside the node that is one.
+            | "string_fragment"
+            | "string_content"
+            | "inline"
+            | "code_fence_content"
+            | "block_continuation"
     )
 }
 
@@ -184,6 +258,9 @@ pub fn categorize_with_head(native: &str, language: &str, head: &str) -> Categor
         ) => Category::FunctionDeclaration,
         ("elixir", "call", "defmodule" | "defprotocol" | "defimpl") => Category::ClassDeclaration,
         ("elixir", "call", "import" | "alias" | "require" | "use") => Category::Import,
+        ("clojure", "list_lit", _) => {
+            crate::grammar::clojure_form(head).unwrap_or_else(|| categorize(native, language))
+        }
         _ => categorize(native, language),
     }
 }
@@ -193,6 +270,9 @@ pub fn categorize_with_head(native: &str, language: &str, head: &str) -> Categor
 /// Keep this small and evidenced. Every entry should name the real collision it resolves —
 /// a speculative override is a mis-categorisation waiting to happen.
 fn categorize_for_language(native: &str, language: &str) -> Option<Category> {
+    if let Some(category) = crate::grammar::language_category(native, language) {
+        return Some(category);
+    }
     match (language, native) {
         // `section`: a Markdown document section vs an INI/TOML `[section]` mapping.
         ("markdown" | "mdx", "section") => Some(Category::Section),
@@ -376,11 +456,7 @@ fn categorize_global(native: &str) -> Category {
             Category::Mapping
         }
         "array"
-        | "block_sequence"
-        | "flow_sequence"
-        | "block_sequence_item"
-        | "flow_sequence_item"
-        | "table_array_element" => Category::Sequence,
+        | "block_sequence" | "flow_sequence" | "table_array_element" => Category::Sequence,
         "pair" | "block_mapping_pair" | "flow_pair" | "setting" | "table" => Category::KeyValuePair,
         "string"
         | "number"
@@ -439,10 +515,10 @@ fn categorize_global(native: &str) -> Category {
 
         // ── Document. Markdown is prose structure: headings nest, paragraphs and list
         // items are content. Nothing in a code vocabulary describes this.
-        "atx_heading" | "setext_heading" => Category::Section,
+        "atx_heading" | "setext_heading" => Category::Heading,
         "paragraph" | "inline" => Category::Paragraph,
         "block_quote" => Category::Paragraph,
-        "list_item" => Category::ListItem,
+        "list_item" | "block_sequence_item" | "flow_sequence_item" => Category::ListItem,
         "fenced_code_block" | "indented_code_block" | "code_block" => Category::CodeBlock,
 
         // Root wrapper types. These also appear in is_wrapper_type so they COLLAPSE when
@@ -511,7 +587,7 @@ fn categorize_global(native: &str) -> Category {
         | "require_directive"
         | "include_directive" => Category::Import,
 
-        _ => Category::Unknown,
+        _ => crate::grammar::common_category(native),
     }
 }
 
