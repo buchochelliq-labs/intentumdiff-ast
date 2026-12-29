@@ -29,20 +29,35 @@ and two of the three are copyleft, which an MIT open-core product cannot take on
    its native type. Never force a bad fit — a wrong category is worse than an honest gap,
    because downstream reasoning cannot tell it was a guess.
 4. **Additive versioning.** Categories are only ever added. Consumers must ignore unknown
-   categories rather than fail, so a newer producer cannot break an older reader.
+   categories rather than fail, so a newer producer cannot break an older reader. Which
+   category a node type maps to can be corrected when it was wrong.
 5. **Wrappers collapse.** `block`, `body`, `expression_statement` and similar grammar
    scaffolding carry no category; their children splice into the parent. This is what makes
-   the same code produce the same UAST across grammars and across reformatting.
+   the same code produce the same UAST across grammars and across reformatting. Collapsing
+   never deletes: a statement the parser did not break down has no children to take its place,
+   so it stays, as `Unknown`.
+6. **A name is read in its language, and in its place.** `attribute` is `a.b` in Python, an
+   annotation in Rust and an attribute in HTML. Haskell calls both a definition and the type
+   `Int -> Int` a `function`; the children say which.
 
 ## The vocabulary
 
-47 categories in eight groups. `TIER` marks the first tranche — the minimum that makes
+47 categories in eight groups, and the markup and document names listed after them. `TIER` marks the first tranche — the minimum that makes
 structural intent legible.
 
-Implemented so far: all of tier 1, and from tier 2 `ParameterDeclaration`, `Switch`, `Throw`,
-`UnaryOperation`, `BinaryOperation`, `Comparison` and `LogicalOperation`. Most grammars emit
-one `binary_expression` for `+` and `==` alike, so such a node is a `BinaryOperation`;
-`Comparison` and `LogicalOperation` are used only where the grammar's node type names the kind.
+Implemented so far: all of tier 1; tier 2 except `VariableDeclaration`; and from tier 3 `Break`,
+`Continue`, `Assertion`, `IndexAccess`, `MemberAccess`, `Cast`, `Annotation` and `Comment`. The code
+uses broader or shorter names for some of the table's rows: `Literal` for the four scalar literals,
+`Sequence` and `Mapping` also for collection literals in code, `Import` for `ImportDeclaration`, and
+`ClassDeclaration` for enums. A variable binding is an `Assignment`.
+
+Most grammars emit one `binary_expression` for `+` and `==` alike, so such a node is a
+`BinaryOperation`; `Comparison` and `LogicalOperation` are used only where the grammar's node type
+names the kind.
+
+Lists that only hold arguments, parameters or type arguments stay `Unknown` on purpose: they have
+no meaning beyond their members, and collapsing them would mix a call's arguments with its target.
+So do single `case` arms.
 
 ### Declarations
 | Category | Tier | Covers |
@@ -112,6 +127,18 @@ one `binary_expression` for `+` and `==` alike, so such a node is a `BinaryOpera
 | `ResourceBlock` | 2 | declarative block (HCL, K8s, CFN) |
 | `Attribute` | 2 | attribute inside a resource block |
 
+Markup and documents use `Element` and `Attribute` (XML, HTML, JSX), `Section` and `Heading`,
+`Paragraph`, `ListItem` and `CodeBlock`:
+
+- An element owns its attributes and its ordered children. Its opening tag is scaffolding, so XML,
+  HTML and JSX give one shape. An `Attribute` is not a `KeyValuePair`, because an element is not a
+  `Mapping`.
+- A Markdown `Section` holds one `Heading`, its content and its subsections. The parser already
+  nests sections by heading level; the MDX, AsciiDoc and LaTeX parsers do not, and there a
+  `Section` is the heading line alone.
+- The same document in JSON and YAML gives one tree. In TOML the parser puts a pair's key in its
+  label, not in a node, so a TOML pair has one child where a JSON pair has two.
+
 ### References
 | Category | Tier | Covers |
 |---|---|---|
@@ -140,6 +167,33 @@ one `binary_expression` for `+` and `==` alike, so such a node is a `BinaryOpera
 `native_type` is kept deliberately: Babelfish's most-copied decision was retaining the
 native AST *alongside* the universal one, so a consumer that needs grammar detail is never
 forced back to re-parsing.
+
+## Early exits
+
+A `Return` has the role `EarlyExit` when something in its own function would still have run:
+
+- each function, lambda and method has its own control flow, so code around a definition never
+  makes a return inside it early;
+- the branches of an `if`, `switch` or `try` are alternatives, so code in another branch does not
+  count as following;
+- a return inside a loop is early, because it skips the remaining iterations;
+- comments, `catch` and `finally` do not count as following code.
+
+Where a parser lists a function's statements beside the function instead of inside it (Kotlin, in
+part), nothing is claimed.
+
+## Source text
+
+A UAST carries no names and no source text unless a `TokenPolicy` permits it. Under a policy:
+
+- a node carries its token only if its category is permitted;
+- a token that contains the text of a denied node beneath it is withheld, so permitting assignments
+  and denying literals does not disclose the literal inside an assignment;
+- denying a category from `TokenPolicy::all()` also stops `Unknown` nodes, because a node the
+  vocabulary cannot name may be exactly what was denied.
+
+Categories, roles and structure are the same under every policy. Where a grammar has no syntax for
+declarations (Elixir, Clojure), the first word of a form is read to categorise it, and is not kept.
 
 ## Stability
 

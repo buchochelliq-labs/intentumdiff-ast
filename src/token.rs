@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Category;
+use crate::{grammar, Category, SourceTree};
 
 /// Which categories may carry their source token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +74,10 @@ impl TokenPolicy {
 
     /// Forbid tokens for a category, even under [`TokenPolicy::all`].
     ///
+    /// Denying anything from a blanket policy also stops [`Category::Unknown`]: a node the
+    /// vocabulary cannot name may be exactly the thing that was denied. Say
+    /// `.allow(Category::Unknown)` afterwards to accept that risk.
+    ///
     /// Lets a user say "everything except literals" without enumerating the rest — the
     /// common shape of a real policy.
     pub fn deny(mut self, category: Category) -> Self {
@@ -83,7 +87,7 @@ impl TokenPolicy {
             // cannot be silently overridden by the blanket flag.
             self.all = false;
             for c in Category::ALL {
-                if c != category {
+                if c != category && c != Category::Unknown {
                     self.allowed.insert(c);
                 }
             }
@@ -98,6 +102,37 @@ impl TokenPolicy {
     pub fn is_none(&self) -> bool {
         !self.all && self.allowed.is_empty()
     }
+}
+
+/// True when `text`, the token of `node`, would carry something the policy withholds.
+///
+/// `password = "hunter2"` is an assignment, and an assignment's token is its whole source.
+/// Permitting assignments and denying literals must not hand over the literal inside one, so
+/// a token is withheld if it contains the text of any denied node beneath it. A denied leaf
+/// whose text the caller did not supply cannot be checked, and counts as contained.
+///
+/// This walks the source tree, not the normalised one, so scaffolding that collapses is
+/// checked too.
+pub(crate) fn discloses_denied<T: SourceTree>(
+    node: &T,
+    text: &str,
+    language: &str,
+    policy: &TokenPolicy,
+) -> bool {
+    if policy.all {
+        return false;
+    }
+    node.children().into_iter().any(|child| {
+        let category = grammar::category_in_tree(child, Some(node), language);
+        let leaf = child.children().is_empty();
+        // An unnamed node with children is a list or a body: its parts are judged one by one.
+        let denied = !policy.permits(category) && (leaf || category != Category::Unknown);
+        let contained = match child.token() {
+            Some(inner) => !inner.is_empty() && text.contains(inner),
+            None => leaf,
+        };
+        (denied && contained) || discloses_denied(child, text, language, policy)
+    })
 }
 
 #[cfg(test)]
@@ -137,5 +172,13 @@ mod tests {
         let p = TokenPolicy::none().allow(Category::Import);
         assert!(p.permits(Category::Import));
         assert!(!p.permits(Category::Identifier));
+    }
+
+    #[test]
+    fn a_denial_also_stops_what_the_vocabulary_cannot_name() {
+        // An unnamed node may be exactly what was denied: a literal the table missed.
+        let p = TokenPolicy::all().deny(Category::Literal);
+        assert!(!p.permits(Category::Unknown));
+        assert!(p.allow(Category::Unknown).permits(Category::Unknown));
     }
 }
