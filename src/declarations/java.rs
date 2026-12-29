@@ -2,7 +2,8 @@
 
 use super::source::{find, inside, matching, split, Item, Node, TokenKind};
 use super::{
-    Annotation, Collector, Declaration, DeclarationKind as Kind, Field, Modifier, Visibility,
+    Annotation, Collector, CoreKind, Declaration, DeclarationKind as Kind, Field, Modifier,
+    Operator, Visibility,
 };
 
 const ANNOTATIONS: &[&str] = &["annotation", "marker_annotation"];
@@ -270,6 +271,27 @@ fn add_dimensions(out: &Collector, declaration: &mut Declaration, after: &[Item]
             .count(),
     };
     ty.text.push_str(&"[]".repeat(count));
+    if count == 0 {
+        return;
+    }
+    // The component drops `int[]` as a whole, so that is not modelled. `int a[]` is the same
+    // type and must not look like another one.
+    const DROPPED: &[&str] = &["byte", "short", "int", "long", "char", "float", "double"];
+    if ty
+        .core
+        .name
+        .as_deref()
+        .is_some_and(|n| DROPPED.contains(&n))
+    {
+        ty.core.kind = CoreKind::Unknown;
+        ty.core.name = None;
+    }
+    // Around a core that is not modelled, the text already says it.
+    if ty.core.kind != CoreKind::Unknown {
+        for _ in 0..count {
+            ty.operators.insert(0, Operator::Array);
+        }
+    }
 }
 
 fn parameters(out: &Collector, node: &Node) -> Vec<Declaration> {

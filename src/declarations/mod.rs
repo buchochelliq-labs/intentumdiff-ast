@@ -19,6 +19,10 @@
 //! field that is listed means "there is none"; one that is not listed means "not known".
 //! [`known_fields`] gives what each language can fill for each kind.
 //!
+//! # Types
+//!
+//! A [`TypeRef`] is a type as written and as structure. [`TypeChange::between`] compares two.
+//!
 //! # What is not reported
 //!
 //! Local variables, lambdas that are not bound to a name, members of object literals and of
@@ -28,11 +32,14 @@
 mod java;
 mod python;
 mod source;
+mod types;
 mod typescript;
 
 use crate::SourceTree;
 use serde::{Deserialize, Serialize};
 use source::Reader;
+
+pub use types::{Core, CoreKind, Operator, TypeChange, TypeRef};
 
 /// A half-open range in the source. Rows count from 0; columns count UTF-8 bytes from 0.
 #[derive(
@@ -155,16 +162,6 @@ pub struct Annotation {
     pub arguments: Option<String>,
 }
 
-/// A type as written.
-///
-/// `text` is normalised so that layout, comments, trailing commas and quote style do not
-/// matter. It is not a model of the type: `Optional[int]` and `int | None` are different here.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TypeRef {
-    pub text: String,
-    pub position: Position,
-}
-
 /// One declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declaration {
@@ -255,7 +252,7 @@ impl Declaration {
             .chain(&mut self.throws)
             .chain(&mut self.ty)
         {
-            t.position = Position::default();
+            t.clear_positions();
         }
         for p in &mut self.parameters {
             p.clear_positions();
