@@ -1,0 +1,77 @@
+module -
+type_alias Names [public] +export <T> : readonly string[]|T|null
+type_alias Shape [private] : {size:number,größe?:string}
+class Store [public] +abstract +export @Component({selector:"größe",inputs:["a","b"]}) <K extends object={}> extends Base<K>; First; Second.Part<K> {}
+field limit in Store [private] +readonly +static : number
+field größe in Store [public]
+field plain in Store [public]
+field quoted-name in Store [public] +definite : string
+field #hidden in Store [private] +optional : string
+field label in Store [public] +declare @Input() : string
+field handler in Store [public]
+  = function - +async : Promise<void> {}
+  =     parameter event : Event
+constructor constructor in Store [public] {}
+    parameter service [private] +readonly : Service
+    parameter name [public] +optional : string
+    parameter extra +defaulted
+field service in Store [private] +readonly : Service
+field name in Store [public] +optional : string
+method walk in Store [protected] +async +generator +static @Log("é") <T> : AsyncIterator<Map<string,T[]>> {}
+    parameter this : Store<T>
+    parameter first : T
+    parameter rest +variadic : T[]
+method size in Store [public] +getter : number {}
+method size in Store [public] +setter {}
+    parameter value
+method over in Store [public] : void
+    parameter a : string
+method over in Store [public] {}
+    parameter a : any
+method none in Store [protected] +abstract : asserts this is Ready
+method [Symbol.iterator] in Store [public] {}
+function inner in Store.[Symbol.iterator] {}
+class Empty [private] extends Base {}
+field log in Empty [public]
+interface Reader [private] extends Closer; Source<string> {}
+field path in Reader [public] +optional +readonly : string
+method read in Reader [public] : number
+    parameter into : Buffer
+    parameter options +optional : {limit:number}
+enum Level [public] +const +export {}
+enum_member Low in Level [public]
+enum_member mid-point in Level [public]
+enum_member High in Level [public]
+enum Plain [private] {}
+enum_member A in Plain [public]
+enum_member B in Plain [public]
+function load [public] +async +export : Promise<string> {}
+    parameter - : Options
+    parameter retries +defaulted
+function hidden [private] : value is string
+    parameter value : unknown
+function later [public] {}
+variable arrow [private] +const
+  = function - <T> {}
+  =     parameter value : T
+variable short [private] +const
+  = function - {}
+  =     parameter x
+variable count [private] +const : number
+variable p [public] +export
+variable r [public] +export
+variable others [public] +export
+variable s [public] +export
+variable t [public] +export
+variable old [private] +var
+module global +declare {}
+interface Window in global {}
+field store in global.Window [public] : Store<object>
+module größe +declare {}
+function ambient in größe [public] +export : void
+variable inside in größe +const : string
+module Outer.Inner [private] {}
+variable visible in Outer.Inner [public] +const +export
+variable local in Outer.Inner [private] +const
+class InBlock {}
+class - [public] +default +export extends Store<string> {}

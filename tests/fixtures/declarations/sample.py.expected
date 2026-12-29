@@ -1,0 +1,37 @@
+module -
+variable limit [public] : int
+variable first [public]
+variable second [public]
+variable others [public]
+variable chained [public]
+variable again [public]
+type_alias Pairs [public] <T> : list[tuple[T,T]]
+class Store [public] @register("größe",retries=3) @plain extends Base; Generic[T] {}
+field name in Store [public] : str
+field größe in Store [public] : Dict[str,"Item"]
+field _cache in Store [internal]
+field __slots__ in Store
+field key in Store [public]
+  = function - {}
+  =     parameter self
+  =     parameter item
+constructor __init__ in Store {}
+    parameter self +positional_only
+    parameter size +positional_only : int
+    parameter items +variadic : str
+    parameter strict +defaulted +keyword_only
+    parameter extra +keyword_variadic : Any
+method _load in Store [internal] +async @property : dict[str,list[int]] {}
+    parameter self
+    parameter path +defaulted : Optional[str]
+function helper in Store._load {}
+    parameter x
+class Local in Store._load {}
+field inside in Store._load.Local [public]
+method __mangled in Store [private] {}
+    parameter self
+class Inner in Store [public] <K:Hashable; *Ts> extends Outer.Inner {}
+variable fallback [public]
+function conditional [public] : Callable[[int,str],None] {}
+    parameter only +keyword_only
+function wrapped [public] {}

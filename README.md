@@ -43,6 +43,15 @@ TokenPolicy::signatures()                    // names and types, never values
 TokenPolicy::all().deny(Category::Literal)   // everything except literal values
 ```
 
+**Names live in a separate structure.** `declarations` lists the classes, functions, fields and
+parameters of a Python, Java or TypeScript file, with owner, signature and modifiers. It holds
+names, so it is never part of the UAST:
+
+```rust
+let found = declarations(&tree, source, "java")?;   // tree: PositionedTree
+found.items[1].knows(Field::Throws);                // "none" and "not known" are different
+```
+
 **No tree-sitter dependency.** The normaliser takes anything implementing `SourceTree`
 — `(type, span, children)` — so the vocabulary stays independent of any parser generator,
 and usable from a wasm component where a C dependency is not.

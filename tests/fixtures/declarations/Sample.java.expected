@@ -1,0 +1,46 @@
+module com.example.größe
+class Sample in com.example.größe [public] +abstract @Service("é") @Deprecated <K extends Comparable<K>&Cloneable; V> extends Base<K>; First; Second<V> {}
+field LIMIT in com.example.größe.Sample [private] +final +static : int
+field OTHERS in com.example.größe.Sample [private] +final +static : int[]
+field index in com.example.größe.Sample [protected] @Inject(name="größe",required=false) : Map<String,List<int[]>>
+field plain in com.example.größe.Sample [internal] : boolean
+class InBlock in com.example.größe.Sample [internal] {}
+constructor Sample in com.example.größe.Sample [public] {}
+    parameter size : int
+method get in com.example.größe.Sample [public] +static +synchronized @Override <T extends Foo> : List<T> throws IOException; java.sql.SQLException {}
+    parameter key +final : String
+    parameter counts @NonNull : int[]
+    parameter rest +variadic : long
+class Local in com.example.größe.Sample.get {}
+field inside in com.example.größe.Sample.get.Local [internal] : int
+method none in com.example.größe.Sample [internal] +abstract : void
+method old in com.example.größe.Sample [internal] : byte[] {}
+field task in com.example.größe.Sample [internal] : Runnable
+class - in com.example.größe.Sample.task extends Runnable {}
+method run in com.example.größe.Sample.task.<anonymous> [public] : void {}
+field nested in com.example.größe.Sample [internal] : Runner
+class - in com.example.größe.Sample.nested extends Runner {}
+class - in com.example.größe.Sample.nested extends Task {}
+method step in com.example.größe.Sample.nested.<anonymous> [internal] : void {}
+method stop in com.example.größe.Sample.nested.<anonymous> [internal] : void {}
+field token in com.example.größe.Sample [internal] : Object
+class - in com.example.größe.Sample.token extends TypeToken<List<String>> {}
+interface Shape in com.example.größe.Sample [internal] {}
+field AREA in com.example.größe.Sample.Shape [public] : double
+method area in com.example.größe.Sample.Shape [public] : double
+method draw in com.example.größe.Sample.Shape [public] +default : void {}
+enum Colour in com.example.größe.Sample [internal] extends Shape {}
+enum_member RED in com.example.größe.Sample.Colour [public]
+enum_member GREEN in com.example.größe.Sample.Colour [public] @Old {}
+method area in com.example.größe.Sample.Colour.GREEN [public] : double {}
+field code in com.example.größe.Sample.Colour [internal] : int
+constructor Colour in com.example.größe.Sample.Colour [private] {}
+record Point in com.example.größe.Sample [internal] {}
+    parameter x : int
+    parameter labels +variadic : String
+constructor Point in com.example.größe.Sample.Point [internal] {}
+field count in com.example.größe.Sample.Point [internal] +static : int
+interface Marker in com.example.größe.Sample [internal] {}
+method value in com.example.größe.Sample.Marker [public] +defaulted : String
+method sizes in com.example.größe.Sample.Marker [public] : int[]
+class Open in com.example.größe.Sample [internal] +non_sealed +static extends Closed {}

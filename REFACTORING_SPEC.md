@@ -1,6 +1,6 @@
 # Declarations, types and refactorings: draft spec v1
 
-Status: draft for review, 25 December 2026. Nothing here is implemented. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
+Status: draft for review, 25 December 2026. Section 4 is implemented for Python, Java and TypeScript in `src/declarations`. Nothing else is. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
 
 ## 1. Purpose
 
@@ -47,29 +47,53 @@ Missing detail in one language must not produce a wrong answer in the next layer
 
 ```jsonc
 {
-  "kind": "method",               // module | class | interface | enum | record | function |
-                                  // method | constructor | field | parameter | variable | type_alias
-  "name": "get",
+  "kind": "method",               // module | class | interface | enum | enum_member | record |
+                                  // function | method | constructor | field | parameter |
+                                  // variable | type_alias
+  "name": "get",                  // null when it has no single name
   "owner": "Store",               // qualified name of the container, or null
+  "parent": 4,                    // index of the container in the list; overloads share a name
   "visibility": "public",         // public | protected | internal | private | unknown
   "modifiers": ["static"],        // sorted, from a fixed list
-  "annotations": [{ "name": "Override", "arguments": "" }],
+  "annotations": [{ "name": "Override", "arguments": null }],  // null: no parentheses
+  "type_parameters": [ /* types */ ],
   "parameters": [ /* declarations, in order */ ],
-  "type": { /* section 5; the return type of a callable */ },
-  "supertypes": [ /* section 5 */ ],
-  "throws": [ /* section 5 */ ],
+  "type": { "text": "List<T>", "position": { } },  // the return type of a callable
+  "supertypes": [ /* types */ ],
+  "throws": [ /* types */ ],
   "body": { "start_line": 3, "start_col": 4, "end_line": 6, "end_col": 5 },
+  "function": null,               // the function a field or variable is bound to
   "position": { "start_line": 2, "start_col": 2, "end_line": 6, "end_col": 5 },
-  "known": ["visibility", "type"] // the fields this language's mapping can fill
+  "name_position": { },
+  "known": ["visibility", "type"] // the fields that were determined
 }
 ```
 
 Rules:
 
 1. A field that cannot be filled is absent from `known`. Absent means "not known", never "none".
-2. Free functions belong to a `module` declaration, so moves between modules and classes use one rule.
-3. An `impl` block, extension or partial class adds members to the type it names.
+2. Free functions belong to a `module` declaration, so moves between modules and classes use one rule. The first declaration in a list is always the file.
+3. An `impl` block, extension or partial class adds members to the type it names. No language with these is implemented yet.
 4. Positions keep the engine's convention: rows from 0, columns in UTF-8 bytes from 0.
+5. A type is its normalised text until section 5 is implemented. Layout, comments, trailing commas and quote style do not change it. Anything else does.
+6. Default values are not carried. The modifier `defaulted` says that there is one.
+7. Where the parser reported a syntax error, its position is listed in `syntax_errors`. Declarations near it may be incomplete.
+
+### What each language can fill
+
+| Field | Python | Java | TypeScript |
+| --- | --- | --- | --- |
+| `visibility` | By naming convention. Not for `__x__` names or locals | Yes, with the language's defaults. Not for local classes | Yes. Not for locals, or the top level of a file without imports or exports |
+| `modifiers` | Functions and parameters | Yes | Yes |
+| `annotations` | Classes and functions | Yes | Classes, members and parameters |
+| `type_parameters` | Yes | Yes | Yes |
+| `parameters` | Yes | Yes. Not for a compact constructor | Yes |
+| `type` | Yes | Yes | Yes. Not for a name inside a typed pattern |
+| `supertypes` | Yes, without keyword arguments | Yes | Yes |
+| `throws` | Never: the language cannot say | Yes | Never: the language cannot say |
+| `function` | Lambdas | No | Function and arrow expressions |
+
+Not listed: local variables, unbound lambdas, members of object literals and object types, TypeScript call, construct and index signatures, and Python attributes assigned through `self`.
 
 ## 5. Types
 

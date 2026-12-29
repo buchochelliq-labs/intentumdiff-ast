@@ -1,0 +1,2 @@
+# Recorded positions count these bytes, so a checkout must not change them.
+* -text
