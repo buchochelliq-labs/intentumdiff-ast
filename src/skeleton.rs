@@ -75,6 +75,20 @@ fn tag(category: Category) -> &'static str {
         Category::BinaryOperation => "binary",
         Category::Comparison => "cmp",
         Category::LogicalOperation => "logic",
+        Category::CatchClause => "catch",
+        Category::FinallyClause => "finally",
+        Category::Break => "break",
+        Category::Continue => "continue",
+        Category::Yield => "yield",
+        Category::Await => "await",
+        Category::Assertion => "assert",
+        Category::MemberAccess => "member",
+        Category::IndexAccess => "index",
+        Category::Cast => "cast",
+        Category::Annotation => "annot",
+        Category::Comment => "comment",
+        Category::ResourceBlock => "resource",
+        Category::Heading => "heading",
         Category::Unknown => "_",
         // Deliberately EXHAUSTIVE, no catch-all. #[non_exhaustive] only binds downstream
         // crates, so within this one the compiler can enforce that every new category is
@@ -98,6 +112,11 @@ fn is_salient(category: Category) -> bool {
             | Category::BinaryOperation
             | Category::Comparison
             | Category::LogicalOperation
+            | Category::MemberAccess
+            | Category::IndexAccess
+            | Category::Cast
+            | Category::Annotation
+            | Category::Comment
     )
 }
 
