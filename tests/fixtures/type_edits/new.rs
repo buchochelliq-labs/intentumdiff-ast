@@ -38,6 +38,13 @@ struct Fields<'a> {
 >,
     f34: &str,
     f35: Box<dyn Any>,
+    f36: fn(()),
+    f37: fn(!),
+    f38: Box<dyn ::c::B<u8> + Send>,
+    f39: Box<dyn for<'b> C<'b> + Send>,
+    f40: ::a::B<u16>,
+    f41: impl ?Sized + B,
+    f42: impl ?Copy + A,
 }
 fn g0(p: i64) -> i64 { todo!() }
 fn g1(p: &mut str) -> &mut str { todo!() }
@@ -81,3 +88,10 @@ fn g33(p: HashMap<
 > { todo!() }
 fn g34(p: &str) -> &str { todo!() }
 fn g35(p: Box<dyn Any>) -> Box<dyn Any> { todo!() }
+fn g36(p: fn(())) -> fn(()) { todo!() }
+fn g37(p: fn(!)) -> fn(!) { todo!() }
+fn g38(p: Box<dyn ::c::B<u8> + Send>) -> Box<dyn ::c::B<u8> + Send> { todo!() }
+fn g39(p: Box<dyn for<'b> C<'b> + Send>) -> Box<dyn for<'b> C<'b> + Send> { todo!() }
+fn g40(p: ::a::B<u16>) -> ::a::B<u16> { todo!() }
+fn g41(p: impl ?Sized + B) -> impl ?Sized + B { todo!() }
+fn g42(p: impl ?Copy + A) -> impl ?Copy + A { todo!() }

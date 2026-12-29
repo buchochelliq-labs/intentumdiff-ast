@@ -35,6 +35,13 @@ struct Fields<'a> {
     f33: HashMap<K,V>,
     f34: &&str,
     f35: Box<dyn Any + 'static>,
+    f36: fn(),
+    f37: fn(()),
+    f38: Box<dyn ::a::B<u8> + Send>,
+    f39: Box<dyn for<'b> A<'b> + Send>,
+    f40: ::a::B<u8>,
+    f41: impl ?Sized + A,
+    f42: impl ?Sized + A,
 }
 fn g0(p: i32) -> i32 { todo!() }
 fn g1(p: &str) -> &str { todo!() }
@@ -72,3 +79,10 @@ fn g32(p: for<'b> fn(&'b u8)) -> for<'b> fn(&'b u8) { todo!() }
 fn g33(p: HashMap<K,V>) -> HashMap<K,V> { todo!() }
 fn g34(p: &&str) -> &&str { todo!() }
 fn g35(p: Box<dyn Any + 'static>) -> Box<dyn Any + 'static> { todo!() }
+fn g36(p: fn()) -> fn() { todo!() }
+fn g37(p: fn(())) -> fn(()) { todo!() }
+fn g38(p: Box<dyn ::a::B<u8> + Send>) -> Box<dyn ::a::B<u8> + Send> { todo!() }
+fn g39(p: Box<dyn for<'b> A<'b> + Send>) -> Box<dyn for<'b> A<'b> + Send> { todo!() }
+fn g40(p: ::a::B<u8>) -> ::a::B<u8> { todo!() }
+fn g41(p: impl ?Sized + A) -> impl ?Sized + A { todo!() }
+fn g42(p: impl ?Sized + A) -> impl ?Sized + A { todo!() }

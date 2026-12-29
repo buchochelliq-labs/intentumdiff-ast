@@ -342,9 +342,13 @@ fn function(out: &Collector, node: &Node, attributes: &[&Node], scope: &Scope) -
     let Some(list) = list else { return function };
     let mut after = list + 1;
     match rest[list] {
-        Item::Node(n) => function.parameters = parameters(out, n),
-        // `()` with nothing in it.
-        Item::Token(_) => after = matching(rest, list) + 1,
+        Item::Node(n) => function.parameters = parameters(out, &out.reader.items(n, &[])),
+        // Dropped, because it is empty or holds nothing worth keeping, as in `(_: ())`.
+        Item::Token(_) => {
+            let close = matching(rest, list);
+            function.parameters = parameters(out, &rest[list..=close]);
+            after = close + 1;
+        }
     }
     if kind == Kind::Method {
         let receiver = function
@@ -367,10 +371,9 @@ fn function(out: &Collector, node: &Node, attributes: &[&Node], scope: &Scope) -
     function
 }
 
-fn parameters(out: &Collector, node: &Node) -> Vec<Declaration> {
-    let items = out.reader.items(node, &[]);
+fn parameters(out: &Collector, items: &[Item]) -> Vec<Declaration> {
     let mut result = Vec::new();
-    for part in split(inside(&items), ",") {
+    for part in split(inside(items), ",") {
         let attributes: Vec<&Node> = part
             .iter()
             .map_while(Item::node)

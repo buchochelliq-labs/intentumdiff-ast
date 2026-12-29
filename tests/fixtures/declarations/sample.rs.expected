@@ -63,4 +63,6 @@ variable QUOTE [private] +const : char
 module inner [private] {}
 function shown in inner [public] : ! {}
 function hidden in inner [private] : impl Fn(u8)->u8 {}
+function of_unit [private] {}
+    parameter _ : ()
 module elsewhere [public]

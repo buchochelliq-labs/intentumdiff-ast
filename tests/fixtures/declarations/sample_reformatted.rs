@@ -129,6 +129,7 @@ mod inner {
 		|x| x
 	}
 }
+fn of_unit(_: ()) {}
 pub mod elsewhere;
 macro_rules! ignored {
 	() => {

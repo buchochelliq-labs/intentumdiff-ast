@@ -32,5 +32,6 @@ extern "C" { pub fn call(x: i32, ...); static mut COUNT: u32; }
 type Callback<T> = Box<dyn Fn(&str) -> Result<(), T> + Send + 'static>;
 pub static NAME: &str = "é"; const QUOTE: char = '\'';
 mod inner { pub fn shown() -> ! { loop {} } fn hidden() -> impl Fn(u8) -> u8 { |x| x } }
+fn of_unit(_: ()) {}
 pub mod elsewhere;
 macro_rules! ignored { () => { fn not_listed() {} } }

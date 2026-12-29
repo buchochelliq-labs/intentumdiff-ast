@@ -135,6 +135,7 @@ fn show(t: &TypeRef) -> String {
             Operator::Lifetime(name) => name,
             Operator::Length(length) => length,
             Operator::Dynamic => "dynamic",
+            Operator::Opaque => "opaque",
             Operator::Optional => "optional",
             Operator::Readonly => "readonly",
             Operator::Array => "array",

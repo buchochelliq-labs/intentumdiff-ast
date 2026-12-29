@@ -270,8 +270,13 @@ impl Reader<'_> {
         } else {
             "."
         };
-        let name = tokens.len() % 2 == 1
-            && tokens.iter().enumerate().all(|(i, t)| match i % 2 {
+        // Rust paths may start at the root: `::std::io`.
+        let path = match tokens.as_slice() {
+            [root, rest @ ..] if root.text == "::" => rest,
+            all => all,
+        };
+        let name = path.len() % 2 == 1
+            && path.iter().enumerate().all(|(i, t)| match i % 2 {
                 0 => t.kind == TokenKind::Word && !t.text.starts_with('\''),
                 _ => t.text == separator,
             });
@@ -822,8 +827,14 @@ impl Reader<'_> {
                 Some(Operator::Dynamic | Operator::Opaque)
             );
             covers.then(|| {
-                let text = first.text.split_once(' ').map(|(_, rest)| rest.to_owned());
-                first.text = text.unwrap_or_default();
+                // There is no space in `dyn::a::B`, so take off the keyword itself.
+                let bound = first
+                    .text
+                    .strip_prefix("dyn")
+                    .or_else(|| first.text.strip_prefix("impl"));
+                if let Some(bound) = bound {
+                    first.text = bound.trim_start().to_owned();
+                }
                 first.operators.remove(0)
             })
         });
@@ -845,7 +856,11 @@ impl Reader<'_> {
         };
         let (parameters, after) = match items[list] {
             Item::Node(n) => (self.items(n, &[]), list + 1),
-            Item::Token(_) => (Vec::new(), matching(items, list) + 1),
+            // Dropped, because it is empty or holds nothing worth keeping, as in `fn(())`.
+            Item::Token(_) => {
+                let close = matching(items, list);
+                (items[list..=close].to_vec(), close + 1)
+            }
         };
         let mut core = Core::with_name(CoreKind::Function, name);
         for part in split(inside(&parameters), ",") {
