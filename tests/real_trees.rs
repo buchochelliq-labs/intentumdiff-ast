@@ -189,6 +189,7 @@ fn an_element_owns_its_attributes_in_every_markup_grammar() {
     let tsx = uast("markup", "d.tsx");
     assert_eq!(tsx.count(Category::Element), 3);
     assert_eq!(tsx.count(Category::Attribute), 2);
+    assert_eq!(tsx.count(Category::Text), 2, "`a` and `b`");
 }
 
 // ── Names that mean something else in one grammar ───────────────────────────

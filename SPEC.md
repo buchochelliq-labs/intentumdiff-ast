@@ -128,11 +128,13 @@ So do single `case` arms.
 | `Attribute` | 2 | attribute inside a resource block |
 
 Markup and documents use `Element` and `Attribute` (XML, HTML, JSX), `Section` and `Heading`,
-`Paragraph`, `ListItem` and `CodeBlock`:
+`Paragraph`, `ListItem`, `CodeBlock` and `Text`:
 
 - An element owns its attributes and its ordered children. Its opening tag is scaffolding, so XML,
   HTML and JSX give one shape. An `Attribute` is not a `KeyValuePair`, because an element is not a
   `Mapping`.
+- `Text` is a run of text between tags or commands, in JSX, Vue, Svelte, Astro and LaTeX. The LaTeX
+  parser gives commands it does not know as text too. The XML and HTML parsers give no text nodes.
 - A Markdown `Section` holds one `Heading`, its content and its subsections. The parser already
   nests sections by heading level; the MDX, AsciiDoc and LaTeX parsers do not, and there a
   `Section` is the heading line alone.
