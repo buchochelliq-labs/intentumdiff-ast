@@ -370,11 +370,51 @@ pub(crate) fn common_category(native: &str) -> Category {
     }
 }
 
-/// The category of a node, using its children (and `parent`, where known) when the name alone
-/// is ambiguous.
+/// Where a node sits, for the few grammars where that decides what it is.
+pub(crate) struct Place<'a, T> {
+    parent: Option<&'a T>,
+    /// Inside a Lisp quote: the code here is data and does not run.
+    quoted: bool,
+}
+
+// Not derived: a derive would demand `T: Copy`, and only a reference to `T` is held.
+impl<T> Clone for Place<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for Place<'_, T> {}
+
+impl<'a, T: SourceTree> Place<'a, T> {
+    /// The place of the node normalisation starts from.
+    pub(crate) fn root() -> Self {
+        Self {
+            parent: None,
+            quoted: false,
+        }
+    }
+
+    /// The place of the children of `node`, which itself sits here.
+    pub(crate) fn inside(self, node: &'a T, language: &str) -> Self {
+        let quoted = match (language, node.node_type()) {
+            ("clojure", "quoting_lit") => true,
+            // `~x` and `~@xs` step back out into code.
+            ("clojure", "unquoting_lit" | "unquote_splicing_lit") => false,
+            // `(quote x)` is what `'x` stands for.
+            ("clojure", "list_lit") => self.quoted || head_word(node, "sym_lit") == Some("quote"),
+            _ => self.quoted,
+        };
+        Self {
+            parent: Some(node),
+            quoted,
+        }
+    }
+}
+
+/// The category of a node, using its children and its place when the name alone is ambiguous.
 pub(crate) fn category_in_tree<T: SourceTree>(
     node: &T,
-    parent: Option<&T>,
+    place: Place<'_, T>,
     language: &str,
 ) -> Category {
     let native = node.node_type();
@@ -399,7 +439,9 @@ pub(crate) fn category_in_tree<T: SourceTree>(
             Some(head) => categorize_with_head(native, language, head),
             None => categorize(native, language),
         },
-        ("clojure", "list_lit") => clojure_list(node, parent),
+        ("clojure", "list_lit") => clojure_list(node, place),
+        // `- ` with nothing after it is a null, as in the JSON `[null]`.
+        ("yaml", _) if is_empty_yaml_value(node) => Category::Literal,
         _ => categorize(native, language),
     }
 }
@@ -413,16 +455,17 @@ fn head_word<'a, T: SourceTree>(node: &'a T, kind: &str) -> Option<&'a str> {
 }
 
 /// Everything in Clojure is a list: a definition, a branch, a call, or plain data.
-fn clojure_list<T: SourceTree>(node: &T, parent: Option<&T>) -> Category {
-    // `'(a b c)` is data, whatever its first word is.
-    if parent.is_some_and(|p| p.node_type() == "quoting_lit") {
+fn clojure_list<T: SourceTree>(node: &T, place: Place<'_, T>) -> Category {
+    // `'(a (b c))` is data all the way down, whatever its first words are.
+    if place.quoted {
         return Category::Sequence;
     }
     let Some(head) = head_word(node, "sym_lit") else {
         return Category::Unknown;
     };
     // `(deftype T [] P (area [this] …))`: the inner list defines `area`, it does not call it.
-    let owner = parent
+    let owner = place
+        .parent
         .filter(|p| p.node_type() == "list_lit")
         .and_then(|p| head_word(p, "sym_lit"));
     if matches!(
@@ -468,10 +511,15 @@ pub(crate) fn is_scaffolding<T: SourceTree>(node: &T, language: &str) -> bool {
         | ("ruby" | "haskell", "module")
         | ("delphi", "program") => false,
         // The statement that owns a query's clauses.
-        ("sql", "statement") if category_in_tree(node, None, language) == Category::Query => false,
+        ("sql", "statement")
+            if category_in_tree(node, Place::root(), language) == Category::Query =>
+        {
+            false
+        }
         // A statement the parser did not break down. Collapsing it would delete it: there
         // is nothing inside to take its place.
         (_, "statement" | "expression_statement") => children > 0,
+        ("yaml", _) if is_empty_yaml_value(node) => false,
         // YAML types a plain scalar with a child node (`plain_scalar > integer_scalar`).
         ("yaml", "plain_scalar") => children > 0,
         // PowerShell's grammar spells out operator precedence, so every value sits inside
@@ -486,6 +534,16 @@ pub(crate) fn is_scaffolding<T: SourceTree>(node: &T, language: &str) -> bool {
         (_, "parenthesized_expression") => children == 1,
         _ => crate::is_wrapper_type(native),
     }
+}
+
+/// A YAML value wrapper with no value in it. Collapsing one would delete a list entry and
+/// move every later entry up.
+fn is_empty_yaml_value<T: SourceTree>(node: &T) -> bool {
+    node.children().is_empty()
+        && matches!(
+            node.node_type(),
+            "block_sequence_item" | "flow_sequence_item" | "flow_node" | "block_node"
+        )
 }
 
 fn is_powershell_precedence(native: &str) -> bool {

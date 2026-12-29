@@ -115,6 +115,7 @@ impl TokenPolicy {
 /// checked too.
 pub(crate) fn discloses_denied<T: SourceTree>(
     node: &T,
+    place: grammar::Place<'_, T>,
     text: &str,
     language: &str,
     policy: &TokenPolicy,
@@ -122,8 +123,9 @@ pub(crate) fn discloses_denied<T: SourceTree>(
     if policy.all {
         return false;
     }
+    let inside = place.inside(node, language);
     node.children().into_iter().any(|child| {
-        let category = grammar::category_in_tree(child, Some(node), language);
+        let category = grammar::category_in_tree(child, inside, language);
         let leaf = child.children().is_empty();
         // An unnamed node with children is a list or a body: its parts are judged one by one.
         let denied = !policy.permits(category) && (leaf || category != Category::Unknown);
@@ -131,7 +133,7 @@ pub(crate) fn discloses_denied<T: SourceTree>(
             Some(inner) => !inner.is_empty() && text.contains(inner),
             None => leaf,
         };
-        (denied && contained) || discloses_denied(child, text, language, policy)
+        (denied && contained) || discloses_denied(child, inside, text, language, policy)
     })
 }
 

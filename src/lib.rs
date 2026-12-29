@@ -38,6 +38,7 @@ pub use role::{roles_for_native, Role};
 pub use skeleton::skeleton;
 pub use token::TokenPolicy;
 
+use grammar::Place;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap; // BTree, not Hash: props must serialise deterministically
                                 // or two identical trees would not compare equal.
@@ -189,14 +190,14 @@ pub fn normalize<T: SourceTree>(tree: &T, language: &str) -> UastNode {
 /// property is what lets one normalisation serve both a local consumer and a cloud one.
 pub fn normalize_with<T: SourceTree>(tree: &T, language: &str, policy: &TokenPolicy) -> UastNode {
     // The root is never collapsed, and whatever it is, nothing follows it.
-    build(tree, None, language, policy, true)
+    build(tree, Place::root(), language, policy, true)
 }
 
 /// Normalise one node that keeps its own level. `in_tail` is whether anything still runs
 /// after it in the enclosing function: see [`structural`].
 fn build<T: SourceTree>(
     source: &T,
-    parent: Option<&T>,
+    place: Place<'_, T>,
     language: &str,
     policy: &TokenPolicy,
     in_tail: bool,
@@ -204,12 +205,12 @@ fn build<T: SourceTree>(
     let native = source.node_type();
     let mut node = UastNode::new(native, language, source.span());
     // The name alone decided the category above; the tree can know better.
-    node.category = grammar::category_in_tree(source, parent, language);
+    node.category = grammar::category_in_tree(source, place, language);
     node.roles = grammar::roles_in_language(native, language, node.category);
     if policy.permits(node.category) {
         node.token = source
             .token()
-            .filter(|text| !token::discloses_denied(source, text, language, policy))
+            .filter(|text| !token::discloses_denied(source, place, text, language, policy))
             .map(str::to_owned);
     }
     // Negation lives in the operator, and wrapper collapse plus categorisation discard
@@ -225,6 +226,7 @@ fn build<T: SourceTree>(
     }
     build_children(
         source,
+        place,
         Some(node.category),
         language,
         policy,
@@ -239,19 +241,21 @@ fn build<T: SourceTree>(
 /// `category` is `None` when `source` itself collapsed and so has no meaning of its own.
 fn build_children<T: SourceTree>(
     source: &T,
+    place: Place<'_, T>,
     category: Option<Category>,
     language: &str,
     policy: &TokenPolicy,
     in_tail: bool,
     out: &mut Vec<UastNode>,
 ) {
+    let inside = place.inside(source, language);
     let children = source.children();
     let tails = structural::tail_positions(source, category, &children, language, in_tail);
     for (child, tail) in children.into_iter().zip(tails) {
         if grammar::is_scaffolding(child, language) {
-            build_children(child, None, language, policy, tail, out);
+            build_children(child, inside, None, language, policy, tail, out);
         } else {
-            out.push(build(child, Some(source), language, policy, tail));
+            out.push(build(child, inside, language, policy, tail));
         }
     }
 }

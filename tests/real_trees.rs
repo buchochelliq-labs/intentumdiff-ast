@@ -136,6 +136,18 @@ fn the_same_document_in_json_and_yaml_has_one_shape() {
 }
 
 #[test]
+fn an_empty_yaml_entry_is_a_null_and_keeps_its_place() {
+    // `[null, {"a": 1}]` and `-` followed by `- a: 1`. The entry has no value node, and
+    // collapsing it moved the second entry into its place.
+    let yaml = shape(&uast("nulls", "n.yaml"));
+    assert_eq!(yaml, shape(&uast("nulls", "n.json")));
+    assert_eq!(
+        yaml,
+        "File(Sequence(Literal Mapping(KeyValuePair(Literal Literal))))"
+    );
+}
+
+#[test]
 fn a_toml_table_is_a_mapping_as_an_ini_section_is() {
     let toml = uast("document", "d.toml");
     assert_eq!(category_of(&toml, "table"), Category::Mapping);
@@ -263,6 +275,17 @@ fn a_lisp_form_is_what_its_first_word_says() {
     assert_eq!(clojure.count(Category::ClassDeclaration), 1);
     assert_eq!(clojure.count(Category::Conditional), 1);
     assert_eq!(clojure.count(Category::Call), 3, "pos?, *, area");
+
+    // `'(outer (defn inner))` and `(quote (outer (if x)))` run nothing at any depth.
+    let quoted = uast("quoted", "q.clj");
+    for none in [
+        Category::Call,
+        Category::FunctionDeclaration,
+        Category::Conditional,
+    ] {
+        assert_eq!(quoted.count(none), 0, "{none:?}: {}", shape(&quoted));
+    }
+    assert!(quoted.count(Category::Sequence) >= 4);
 
     let elixir = uast("meaning", "m.ex");
     assert_eq!(elixir.count(Category::ClassDeclaration), 1);
