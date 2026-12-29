@@ -1,0 +1,43 @@
+number => number
+readonly string[] => readonly array string
+string[] => array string
+string => string
+string|null => nullable string
+string|null => nullable string
+string|null|undefined => nullable optional string
+(A|B)[] => array union(A, B)
+A|B => union(A, B)
+A|B => union(A, B)
+A|(B|null) => nullable union(A, B)
+Array<string> => Array<string>
+Promise<string> => Promise<string>
+Map<string,T[]> => Map<string, array T>
+[number,string] => tuple(number, string)
+[a:number] => tuple(number)
+[number,string?] => tuple(number, optional string)
+[...A] => tuple(variadic A)
+(a:number)=>void => fn(number) -> void
+(a:number)=>void => fn(number) -> void
+(a:number)=>void => fn(number) -> void
+()=>void => fn() -> void
+"a" => literal "a"
+"a" => literal "a"
+{a:A} => unknown {a:A}
+{a:A} => unknown {a:A}
+keyof A => unknown keyof A
+T extends A?B:C => unknown T extends A?B:C
+typeof a => unknown typeof a
+string => string
+readonly A[]|B => union(readonly array A, B)
+N.A => N.A
+Größe => Größe
+`a${B}` => unknown `a${B}`
+string => string
+a=>void => fn(unknown ) -> void
+[number,A?] => tuple(number, optional A)
+string|undefined|null => nullable optional string
+`${A}${B}` => unknown `${A}${B}`
+null|undefined => union(literal null, literal undefined)
+string|(null|undefined) => nullable optional string
+string|(null|undefined) => nullable optional string
+(null|undefined)|A|B => nullable optional union(A, B)

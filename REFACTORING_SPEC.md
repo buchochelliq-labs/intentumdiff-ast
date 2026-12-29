@@ -1,6 +1,6 @@
 # Declarations, types and refactorings: draft spec v1
 
-Status: draft for review, 25 December 2026. Section 4 is implemented for Python, Java and TypeScript in `src/declarations`. Nothing else is. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
+Status: draft for review, 25 December 2026. Sections 4 and 5 are implemented for Python, Java and TypeScript in `src/declarations`. Nothing else is. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
 
 ## 1. Purpose
 
@@ -58,7 +58,7 @@ Missing detail in one language must not produce a wrong answer in the next layer
   "annotations": [{ "name": "Override", "arguments": null }],  // null: no parentheses
   "type_parameters": [ /* types */ ],
   "parameters": [ /* declarations, in order */ ],
-  "type": { "text": "List<T>", "position": { } },  // the return type of a callable
+  "type": { /* section 5; the return type of a callable */ },
   "supertypes": [ /* types */ ],
   "throws": [ /* types */ ],
   "body": { "start_line": 3, "start_col": 4, "end_line": 6, "end_col": 5 },
@@ -75,7 +75,7 @@ Rules:
 2. Free functions belong to a `module` declaration, so moves between modules and classes use one rule. The first declaration in a list is always the file.
 3. An `impl` block, extension or partial class adds members to the type it names. No language with these is implemented yet.
 4. Positions keep the engine's convention: rows from 0, columns in UTF-8 bytes from 0.
-5. A type is its normalised text until section 5 is implemented. Layout, comments, trailing commas and quote style do not change it. Anything else does.
+5. The text of a type is normalised. Layout, comments, trailing commas and quote style do not change it. Anything else does.
 6. Default values are not carried. The modifier `defaulted` says that there is one.
 7. Where the parser reported a syntax error, its position is listed in `syntax_errors`. Declarations near it may be incomplete.
 
@@ -101,23 +101,40 @@ A type is a **core** inside zero or more **operators**. RefactoringMiner's Decem
 
 ```jsonc
 {
-  "operators": ["nullable", "array"],  // outermost first: reference | pointer | array | nullable |
-                                       // optional | readonly | const | volatile | variadic
+  "text": "List<String>[]",
+  "position": { },
+  "operators": ["array"],              // outermost first: nullable | optional | readonly |
+                                       // array | variadic
   "core": {
-    "kind": "named",                   // named | tuple | function | union | intersection | literal | unknown
+    "kind": "named",                   // named | tuple | function | union | intersection |
+                                       // literal | unknown
     "name": "List",
-    "arguments": [ /* types */ ]
-  },
-  "position": { }
+    "arguments": [ /* types */ ],      // members, elements or parameters, by kind
+    "result": { /* type */ }           // of a function
+  }
 }
 ```
 
+`reference`, `pointer`, `const` and `volatile` are operators for languages that are not implemented yet.
+
 Rules:
 
-1. Build types from parser nodes, never by splitting text.
+1. Build types from parser nodes, never by splitting text. Where a component dropped a leaf, its token is read back only if it is one plain name.
 2. Compare the **cores** to decide whether two declarations match. Compare **everything** to decide whether the type changed.
 3. An `unknown` core keeps its normalised source text. Two different texts are a change.
-4. `Optional[X]`, `X | None` and `X?` are equal only within one language, and only by a documented rule.
+4. Spellings are equal only within one language, and only by these rules:
+   - Python: `Optional[X]`, `X | None` and `Union[X, None]`, also with `typing.` in front. A quoted name such as `"Item"` equals `Item`.
+   - TypeScript: the place of `null` and `undefined` in a union. Labels in tuples and parameter names in function types do not count.
+   - Both: a union inside a union, and parentheses that only group.
+   - The order of the other members of a union counts. So do names: `List` and `list` differ, and so do `Date` and `java.util.Date`.
+
+### What stays unknown
+
+| Language | Unknown |
+| --- | --- |
+| Python | Calls and other expressions, quoted text that is more than a name, the values in `Annotated` |
+| Java | Arrays of a primitive type other than `boolean`, until a component is pinned that keeps them. Annotated types |
+| TypeScript | Object types, `keyof`, `typeof`, indexed, conditional and mapped types, type predicates, template strings with a type in them, functions with type parameters |
 
 ## 6. Mapping
 

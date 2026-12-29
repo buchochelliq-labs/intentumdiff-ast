@@ -1,39 +1,15 @@
 //! The declaration model against trees recorded from the pinned parser components.
 //! `tests/fixtures/declarations/README.md` says where each fixture comes from.
 
+mod common;
+
+use common::Tree;
 use intentumdiff_ast::declarations::{
-    declarations, known_fields, Declaration, DeclarationError, DeclarationKind, Declarations,
-    Field, Position, PositionedTree, Visibility,
+    declarations, known_fields, CoreKind, Declaration, DeclarationError, DeclarationKind,
+    Declarations, Field, Position, TypeRef, Visibility,
 };
-use intentumdiff_ast::{normalize, SourceTree, Span};
-use serde::Deserialize;
+use intentumdiff_ast::normalize;
 use std::fmt::Write;
-
-#[derive(Clone, Deserialize)]
-struct Tree {
-    node_type: String,
-    position: Position,
-    #[serde(default)]
-    children: Vec<Tree>,
-}
-
-impl SourceTree for Tree {
-    fn node_type(&self) -> &str {
-        &self.node_type
-    }
-    fn span(&self) -> Span {
-        Span::default()
-    }
-    fn children(&self) -> Vec<&Self> {
-        self.children.iter().collect()
-    }
-}
-
-impl PositionedTree for Tree {
-    fn position(&self) -> Position {
-        self.position
-    }
-}
 
 const SAMPLES: &[(&str, &str, &str)] = &[
     ("python", "sample", "py"),
@@ -51,18 +27,11 @@ const LISTED: &[(&str, &str)] = &[
 ];
 
 fn read(name: &str) -> String {
-    let path = format!(
-        "{}/tests/fixtures/declarations/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    common::read(&format!("declarations/{name}"))
 }
 
 fn tree(name: &str) -> Tree {
-    let json = read(name);
-    let mut deserializer = serde_json::Deserializer::from_str(&json);
-    deserializer.disable_recursion_limit();
-    Tree::deserialize(&mut deserializer).unwrap_or_else(|e| panic!("{name}: {e}"))
+    common::tree(&format!("declarations/{name}"))
 }
 
 fn list(language: &str, tree_name: &str, source: &str) -> Declarations {
@@ -179,13 +148,48 @@ fn reformatting_gives_the_same_declarations() {
     }
 }
 
+/// The Java component drops `int[]` as a whole, so its structure is not known from a pruned
+/// tree. Its text is, and that is all this lets through: a type that is unknown in the pruned
+/// tree is made unknown in the full one.
+fn forget_dropped_structure(pruned: &mut Declarations, full: &mut Declarations) {
+    fn types(found: &mut Declarations) -> Vec<&mut TypeRef> {
+        fn collect<'d>(d: &'d mut Declaration, out: &mut Vec<&'d mut TypeRef>) {
+            out.extend(
+                d.ty.iter_mut()
+                    .chain(&mut d.supertypes)
+                    .chain(&mut d.throws),
+            );
+            d.parameters.iter_mut().for_each(|p| collect(p, out));
+            if let Some(f) = &mut d.function {
+                collect(f, out);
+            }
+        }
+        let mut out = Vec::new();
+        found.items.iter_mut().for_each(|d| collect(d, &mut out));
+        out
+    }
+    fn align(pruned: &TypeRef, full: &mut TypeRef) {
+        if pruned.core.kind == CoreKind::Unknown && pruned.text.ends_with("[]") {
+            full.operators.clone_from(&pruned.operators);
+            full.core = pruned.core.clone();
+        }
+        for (p, f) in pruned.core.arguments.iter().zip(&mut full.core.arguments) {
+            align(p, f);
+        }
+    }
+    for (p, f) in types(pruned).into_iter().zip(types(full)) {
+        align(p, f);
+    }
+}
+
 #[test]
 fn a_pruned_tree_loses_nothing() {
     // The components drop keywords and many leaves. `*.full.json` is the whole tree of the
     // same grammar for the same source, anonymous nodes included.
     for (language, source) in LISTED {
-        let pruned = list(language, &format!("{source}.json"), source);
-        let full = list(language, &format!("{source}.full.json"), source);
+        let mut pruned = list(language, &format!("{source}.json"), source);
+        let mut full = list(language, &format!("{source}.full.json"), source);
+        forget_dropped_structure(&mut pruned, &mut full);
         assert_eq!(pruned, full, "{source}");
     }
 }

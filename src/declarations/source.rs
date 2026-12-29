@@ -1,8 +1,6 @@
 //! Reading a node together with the source tokens its parser dropped.
 
-use super::{
-    Annotation, Declaration, DeclarationError, Language, Position, PositionedTree, TypeRef,
-};
+use super::{Annotation, Declaration, DeclarationError, Language, Position, PositionedTree};
 
 /// A tree node with byte offsets.
 pub(super) struct Node<'t> {
@@ -323,21 +321,19 @@ impl<'s> Reader<'s> {
         self.source[previous_end..start].contains('\n')
     }
 
-    /// The text of a run of items, or `None` for an empty run.
-    pub fn type_ref(&self, items: &[Item]) -> Option<TypeRef> {
-        let (start, end) = (items.first()?.start(), items.last()?.end());
-        let tokens = self.tokens(start, end);
-        Some(TypeRef {
-            text: self.normalised_tokens(without_parentheses(&tokens)),
-            position: self.position(start, end),
-        })
+    pub fn language(&self) -> Language {
+        self.language
     }
 
-    pub fn type_refs(&self, items: &[Item]) -> Vec<TypeRef> {
-        split(items, ",")
-            .into_iter()
-            .filter_map(|part| self.type_ref(part))
-            .collect()
+    /// The normalised text of a type.
+    pub fn type_text(&self, start: usize, end: usize) -> String {
+        let tokens = self.tokens(start, end);
+        self.normalised_tokens(without_parentheses(&tokens))
+    }
+
+    /// The offset of a position that this reader produced.
+    pub fn offset_of(&self, line: u32, col: u32) -> usize {
+        self.line_starts[line as usize] + col as usize
     }
 
     /// Source text reduced to what a formatter leaves alone.
