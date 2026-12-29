@@ -13,7 +13,7 @@ use super::{Language, Position};
 use serde::{Deserialize, Serialize};
 
 /// What is wrapped around a type, by this one step.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Operator {
@@ -25,20 +25,39 @@ pub enum Operator {
     Array,
     /// A rest element of a TypeScript tuple or function type.
     Variadic,
+    /// Rust `&T`.
+    Reference,
+    /// Rust `*const T` and `*mut T`.
+    Pointer,
+    /// The reference or pointer just outside allows changes: `&mut T`, `*mut T`.
+    Mutable,
+    /// The pointer just outside does not: `*const T`.
+    Const,
+    /// The lifetime of the reference just outside, as in `&'a T`.
+    Lifetime(String),
+    /// The length of the array just outside, as in `[T; 4]`. A slice has none.
+    Length(String),
+    /// Rust `dyn T`.
+    Dynamic,
+    /// Rust `impl T`.
+    Opaque,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CoreKind {
-    /// A name with its type arguments. A Java wildcard is named `?`, `? extends` or `? super`.
+    /// A name with its type arguments. A Java wildcard is named `?`, `? extends` or `? super`,
+    /// and a Rust binding such as `Item = u8` is named `Item =`.
     Named,
     Tuple,
-    /// `arguments` are the parameter types and `result` is what it returns.
+    /// `arguments` are the parameter types and `result` is what it returns, if that is
+    /// written. In Rust `name` is `fn`, or the trait: `Fn`, `FnMut`, `FnOnce`.
     Function,
     Union,
     Intersection,
-    /// A value used as a type. `name` holds it as written.
+    /// A value used as a type, or a Rust lifetime among arguments or bounds. `name` holds it as
+    /// written.
     Literal,
     /// Not modelled. Compare [`TypeRef::text`].
     Unknown,
@@ -195,6 +214,11 @@ impl Reader<'_> {
     }
 
     fn shape(&self, items: &[Item]) -> Shape {
+        if self.language() == Language::Rust {
+            if let Some(shape) = self.rust_tokens(items) {
+                return shape;
+            }
+        }
         let items = without_parentheses(items);
         if let Some(name) = self.dotted_name(items) {
             return self.named(name);
@@ -241,10 +265,15 @@ impl Reader<'_> {
     fn dotted_name(&self, items: &[Item]) -> Option<String> {
         let (first, last) = (items.first()?, items.last()?);
         let tokens = self.tokens(first.start(), last.end());
+        let separator = if self.language() == Language::Rust {
+            "::"
+        } else {
+            "."
+        };
         let name = tokens.len() % 2 == 1
             && tokens.iter().enumerate().all(|(i, t)| match i % 2 {
-                0 => t.kind == TokenKind::Word,
-                _ => t.text == ".",
+                0 => t.kind == TokenKind::Word && !t.text.starts_with('\''),
+                _ => t.text == separator,
             });
         name.then(|| tokens.iter().map(|t| t.text).collect())
     }
@@ -265,6 +294,11 @@ impl Reader<'_> {
 
     fn node_shape(&self, node: &Node) -> Shape {
         let items = self.items(node, &[]);
+        if self.language() == Language::Rust {
+            if let Some(shape) = self.rust_shape(node, &items) {
+                return shape;
+            }
+        }
         match node.kind {
             "type" | "parenthesized_type" | "parenthesized_expression" => {
                 if let [Item::Node(only)] = items.as_slice() {
@@ -652,4 +686,189 @@ fn without_parentheses<'i, 'n, 't, 's>(
         items = &items[1..items.len() - 1];
     }
     items
+}
+
+impl Reader<'_> {
+    /// Types that are tokens in a Rust tree.
+    fn rust_tokens(&self, items: &[Item]) -> Option<Shape> {
+        match items {
+            [open, close] if open.is("(") && close.is(")") => {
+                Some(plain(Core::new(CoreKind::Tuple)))
+            }
+            [never] if never.is("!") => Some(self.named("!".into())),
+            // `fn()` has nothing in it to keep, so it was dropped as a node.
+            [name, open, ..] if name.word() == Some("fn") && open.is("(") => {
+                Some(self.rust_function(items))
+            }
+            _ => None,
+        }
+    }
+
+    /// Node types that only Rust has, or that mean something else there.
+    fn rust_shape(&self, node: &Node, items: &[Item]) -> Option<Shape> {
+        Some(match node.kind {
+            "unit_type" => plain(Core::new(CoreKind::Tuple)),
+            "reference_type" => self.reference(items),
+            "pointer_type" => match items {
+                [_, access, rest @ ..] => {
+                    let (mut operators, core) = self.shape(rest);
+                    operators.insert(
+                        0,
+                        match access.word() {
+                            Some("mut") => Operator::Mutable,
+                            _ => Operator::Const,
+                        },
+                    );
+                    operators.insert(0, Operator::Pointer);
+                    (operators, core)
+                }
+                _ => unknown(),
+            },
+            "array_type" => {
+                let inner = inside(items);
+                let semicolon = find(inner, ";");
+                let (mut operators, core) = self.shape(&inner[..semicolon.unwrap_or(inner.len())]);
+                if let Some([first, .., last] | [first @ last]) =
+                    semicolon.map(|at| &inner[at + 1..])
+                {
+                    let length = self.normalised(first.start(), last.end());
+                    operators.insert(0, Operator::Length(length));
+                }
+                operators.insert(0, Operator::Array);
+                (operators, core)
+            }
+            // `(dyn A + B)` has the node type of a tuple, but only a comma makes one.
+            "tuple_type" if find(inside(items), ",").is_none() => self.shape(inside(items)),
+            "lifetime" => plain(Core::with_name(
+                CoreKind::Literal,
+                self.normalised(node.start, node.end),
+            )),
+            "block" | "negative_literal" => plain(Core::with_name(
+                CoreKind::Literal,
+                self.normalised(node.start, node.end),
+            )),
+            "type_binding" => match items {
+                [name, equals, rest @ ..] if equals.is("=") && name.word().is_some() => {
+                    plain(Core {
+                        arguments: self.type_ref(rest).into_iter().collect(),
+                        ..Core::with_name(
+                            CoreKind::Named,
+                            format!("{} =", name.word().unwrap_or_default()),
+                        )
+                    })
+                }
+                _ => unknown(),
+            },
+            "dynamic_type" | "abstract_type" => match items {
+                [keyword, rest @ ..] => {
+                    let (mut operators, core) = self.shape(rest);
+                    operators.insert(0, bound_operator(keyword));
+                    (operators, core)
+                }
+                _ => unknown(),
+            },
+            "bounded_type" => self.bounds(node),
+            "function_type" => self.rust_function(items),
+            _ => return None,
+        })
+    }
+
+    fn reference(&self, items: &[Item]) -> Shape {
+        let mut rest = items.get(1..).unwrap_or_default();
+        let mut outer = vec![Operator::Reference];
+        if let Some(first) = rest.first() {
+            let text = self.normalised(first.start(), first.end());
+            if text.starts_with('\'') {
+                outer.push(Operator::Lifetime(text));
+                rest = &rest[1..];
+            }
+        }
+        if rest.first().and_then(Item::word) == Some("mut") {
+            outer.push(Operator::Mutable);
+            rest = &rest[1..];
+        }
+        let (operators, core) = self.shape(rest);
+        outer.extend(operators);
+        (outer, core)
+    }
+
+    /// `&'a mut self`: a reference to `Self`.
+    pub fn receiver(&self, items: &[Item]) -> Option<TypeRef> {
+        let (last, before) = items.split_last()?;
+        let mut operators = Vec::new();
+        for item in before {
+            let text = self.normalised(item.start(), item.end());
+            operators.push(match text.as_str() {
+                "&" => Operator::Reference,
+                "mut" => Operator::Mutable,
+                _ => Operator::Lifetime(text),
+            });
+        }
+        let start = items.first()?.start();
+        Some(TypeRef {
+            text: self.normalised(start, last.end()),
+            position: self.position(start, last.end()),
+            operators,
+            core: Core::with_name(CoreKind::Named, "Self".into()),
+        })
+    }
+
+    /// `dyn A + B`. The grammar reads it as `(dyn A) + B`, but `dyn` covers all of it.
+    fn bounds(&self, node: &Node) -> Shape {
+        let mut members = self.members(node, "+");
+        let keyword = members.first_mut().and_then(|first| {
+            let covers = matches!(
+                first.operators.first(),
+                Some(Operator::Dynamic | Operator::Opaque)
+            );
+            covers.then(|| {
+                let text = first.text.split_once(' ').map(|(_, rest)| rest.to_owned());
+                first.text = text.unwrap_or_default();
+                first.operators.remove(0)
+            })
+        });
+        (
+            keyword.into_iter().collect(),
+            Core::with_arguments(CoreKind::Intersection, members),
+        )
+    }
+
+    /// `fn(A) -> B` and `Fn(A) -> B`.
+    fn rust_function(&self, items: &[Item]) -> Shape {
+        let list = items
+            .iter()
+            .position(|i| i.is_kind(&["parameters"]) || i.is("("));
+        // Lifetimes of its own (`for<'a>`) and calling conventions are not modelled.
+        let Some((list, name)) = list.and_then(|l| Some((l, self.dotted_name(&items[..l])?)))
+        else {
+            return unknown();
+        };
+        let (parameters, after) = match items[list] {
+            Item::Node(n) => (self.items(n, &[]), list + 1),
+            Item::Token(_) => (Vec::new(), matching(items, list) + 1),
+        };
+        let mut core = Core::with_name(CoreKind::Function, name);
+        for part in split(inside(&parameters), ",") {
+            // The names of parameters do not count.
+            let written = match part {
+                [Item::Node(n)] if n.kind == "parameter" => self.items(n, &[]),
+                other => other.to_vec(),
+            };
+            let from = find(&written, ":").map_or(0, |colon| colon + 1);
+            core.arguments.extend(self.type_ref(&written[from..]));
+        }
+        core.result = match items.get(after) {
+            Some(arrow) if arrow.is("->") => self.type_ref(&items[after + 1..]).map(Box::new),
+            Some(_) => return unknown(),
+            None => None,
+        };
+        plain(core)
+    }
+}
+
+fn bound_operator(keyword: &Item) -> Operator {
+    match keyword.word() {
+        Some("dyn") => Operator::Dynamic,
+        _ => Operator::Opaque,
+    }
 }

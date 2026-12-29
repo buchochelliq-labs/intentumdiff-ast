@@ -26,11 +26,12 @@
 //! # What is not reported
 //!
 //! Local variables, lambdas that are not bound to a name, members of object literals and of
-//! object types, TypeScript call, construct and index signatures, and attributes assigned
-//! through `self` in Python.
+//! object types, TypeScript call, construct and index signatures, attributes assigned through
+//! `self` in Python, and in Rust macros, `where` clauses and the parameters of an `impl` block.
 
 mod java;
 mod python;
+mod rust;
 mod source;
 mod types;
 mod typescript;
@@ -110,12 +111,16 @@ pub enum Modifier {
     /// TypeScript `x!: T`.
     Definite,
     Export,
+    /// Rust `extern`. The calling convention is not carried.
+    Extern,
     Final,
     Generator,
     Getter,
     KeywordOnly,
     /// Python `**kwargs`.
     KeywordVariadic,
+    /// Rust `mut` on a static or on the name of a parameter.
+    Mutable,
     Native,
     NonSealed,
     /// TypeScript `x?`.
@@ -125,10 +130,12 @@ pub enum Modifier {
     Readonly,
     Sealed,
     Setter,
+    /// Also a Rust function in a trait or `impl` block that has no receiver.
     Static,
     Strictfp,
     Synchronized,
     Transient,
+    Unsafe,
     /// TypeScript `var`, as opposed to `let`.
     Var,
     /// `int... x`, `*args`, `...rest`. The type is that of the written annotation.
@@ -173,7 +180,8 @@ pub struct Declaration {
     /// A container that has no name appears as `<anonymous>`.
     pub owner: Option<String>,
     /// Index of the container in [`Declarations::items`]. Unlike `owner` it is unambiguous
-    /// when two overloads share a name. `None` for the file, for parameters, and for
+    /// when two overloads share a name. For a member of a Rust `impl` block this is the type if
+    /// it is declared in the same module, and otherwise the module that holds the block. `None` for the file, for parameters, and for
     /// [`Declaration::function`].
     pub parent: Option<usize>,
     pub visibility: Visibility,
@@ -189,6 +197,10 @@ pub struct Declaration {
     pub ty: Option<TypeRef>,
     pub supertypes: Vec<TypeRef>,
     pub throws: Vec<TypeRef>,
+    /// The trait whose `impl` block this member is in. One type can have several members of
+    /// the same name this way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub implements: Option<TypeRef>,
     pub body: Option<Position>,
     /// The function a field or variable is bound to, as in `const f = (x) => x`. Kept apart
     /// from the declaration so that a type written on the variable is not lost.
@@ -216,6 +228,7 @@ impl Declaration {
             ty: None,
             supertypes: Vec::new(),
             throws: Vec::new(),
+            implements: None,
             body: None,
             function: None,
             position,
@@ -251,6 +264,7 @@ impl Declaration {
             .chain(&mut self.supertypes)
             .chain(&mut self.throws)
             .chain(&mut self.ty)
+            .chain(&mut self.implements)
         {
             t.clear_positions();
         }
@@ -316,6 +330,7 @@ enum Language {
     Python,
     Java,
     TypeScript,
+    Rust,
 }
 
 impl Language {
@@ -324,6 +339,7 @@ impl Language {
             "python" => Language::Python,
             "java" => Language::Java,
             "typescript" | "tsx" => Language::TypeScript,
+            "rust" => Language::Rust,
             _ => return None,
         })
     }
@@ -435,6 +451,31 @@ fn fields(language: Language, kind: DeclarationKind) -> &'static [Field] {
         (Language::TypeScript, K::Parameter) => &[Visibility, Modifiers, Annotations, Type],
         (Language::TypeScript, K::Variable) => &[Visibility, Modifiers, Type, Function],
         (Language::TypeScript, K::TypeAlias) => &[Visibility, Modifiers, TypeParameters, Type],
+
+        // A trait can be implemented anywhere, so the supertypes of a struct are never known.
+        (Language::Rust, K::Class | K::Enum) => &[Visibility, Annotations, TypeParameters, Body],
+        (Language::Rust, K::Interface) => &[
+            Visibility,
+            Modifiers,
+            Annotations,
+            TypeParameters,
+            Supertypes,
+            Body,
+        ],
+        (Language::Rust, K::Module) => &[Visibility, Annotations, Body],
+        (Language::Rust, K::EnumMember) => &[Visibility, Annotations],
+        (Language::Rust, K::Function | K::Method) => &[
+            Visibility,
+            Modifiers,
+            Annotations,
+            TypeParameters,
+            Parameters,
+            Type,
+            Body,
+        ],
+        (Language::Rust, K::Parameter) => &[Modifiers, Annotations, Type],
+        (Language::Rust, K::Field | K::Variable) => &[Visibility, Modifiers, Annotations, Type],
+        (Language::Rust, K::TypeAlias) => &[Visibility, Annotations, TypeParameters, Type],
         _ => &[],
     }
 }
@@ -466,6 +507,7 @@ pub fn declarations<T: PositionedTree>(
         Language::Python => python::read(&mut out, &root),
         Language::Java => java::read(&mut out, &root),
         Language::TypeScript => typescript::read(&mut out, &root),
+        Language::Rust => rust::read(&mut out, &root),
     }
     Ok(Declarations {
         language: language.to_owned(),

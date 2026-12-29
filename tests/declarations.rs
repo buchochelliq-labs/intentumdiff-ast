@@ -15,6 +15,7 @@ const SAMPLES: &[(&str, &str, &str)] = &[
     ("python", "sample", "py"),
     ("java", "Sample", "java"),
     ("typescript", "sample", "ts"),
+    ("rust", "sample", "rs"),
 ];
 
 /// Every fixture with a checked listing.
@@ -24,6 +25,7 @@ const LISTED: &[(&str, &str)] = &[
     ("java", "Names.java"),
     ("typescript", "sample.ts"),
     ("typescript", "exports.ts"),
+    ("rust", "sample.rs"),
 ];
 
 fn read(name: &str) -> String {
@@ -89,6 +91,9 @@ fn render(d: &Declaration, indent: &str, out: &mut String) {
     }
     if !d.supertypes.is_empty() {
         write!(out, " extends {}", types(&d.supertypes)).unwrap();
+    }
+    if let Some(implements) = &d.implements {
+        write!(out, " for {}", implements.text).unwrap();
     }
     if !d.throws.is_empty() {
         write!(out, " throws {}", types(&d.throws)).unwrap();
@@ -337,9 +342,11 @@ fn members_point_at_their_container() {
         let found = sample(language);
         for (i, d) in found.items.iter().enumerate().skip(1) {
             let parent = d.parent.expect("only the file has no container");
+            // Except in Rust, where an `impl` block may come before the type.
             assert!(
-                parent < i,
-                "{language}: a container comes before its members"
+                parent < i || *language == "rust",
+                "{language}: {:?}",
+                d.name
             );
             let outer = &found.items[parent];
             if let (Some(owner), Some(name)) = (&d.owner, &outer.name) {
@@ -348,12 +355,26 @@ fn members_point_at_their_container() {
                     "{language}: {owner} / {name}"
                 );
             }
-            assert!(
-                outer.position.start_line <= d.position.start_line,
-                "{language}"
-            );
         }
     }
+}
+
+#[test]
+fn a_member_of_an_impl_block_belongs_to_the_type() {
+    let found = sample("rust");
+    let container = |name: &str| {
+        let member = found
+            .items
+            .iter()
+            .find(|d| d.name.as_deref() == Some(name))
+            .unwrap();
+        &found.items[member.parent.unwrap()]
+    };
+    // The block comes before the struct.
+    assert_eq!(container("new").kind, DeclarationKind::Class);
+    assert_eq!(container("new").name.as_deref(), Some("Größe"));
+    // `impl Visitor for &T` names nothing that is declared here.
+    assert_eq!(container("Out").kind, DeclarationKind::Module);
 }
 
 #[test]

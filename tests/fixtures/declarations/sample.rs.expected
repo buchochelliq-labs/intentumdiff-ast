@@ -1,0 +1,66 @@
+module -
+method new in Größe [public] +const +static : Self {}
+    parameter size : u32
+method go in Größe [internal] +async +extern +unsafe <T> {}
+    parameter self +mutable : Box<Self>
+    parameter _ : u8
+    parameter - : (u8,u8)
+    parameter c +mutable : &str
+method by_ref in Größe [private] <'a> : &'a mut u32 {}
+    parameter self : &'a mut self
+    parameter label @cfg(test) : &'a str
+function helper in Größe.by_ref {}
+class Local in Größe.by_ref {}
+field inside in Größe.by_ref.Local [public] : u8
+method private in Größe [private] {}
+    parameter self : self
+class Größe [public] @derive(Debug,Clone) @serde(rename="größe") {}
+field 0 in Größe [public] : u32
+field 1 in Größe [private] : ()
+class Unit [public]
+class Empty [private] {}
+field 0 in Empty [private] : ()
+class Store [internal] <'a; K:Clone=u8; const N:usize=3> {}
+field items in Store [internal] : &'a mut[K;4]
+field r#type in Store [private] : *mut K
+field label in Store [public] @serde(skip) : String
+class Bits [private] {}
+field whole in Bits [private] : u32
+field half in Bits [private] : [u16;2]
+enum Shape [public] {}
+enum_member Dot in Shape [public]
+enum_member Dash in Shape [public]
+enum_member Circle in Shape [public] @old
+field 0 in Shape.Circle [public] : f64
+field 1 in Shape.Circle [public] : Unit
+enum_member Named in Shape [public]
+field größe in Shape.Named [public] : u8
+enum_member Nothing in Shape [public]
+field 0 in Shape.Nothing [public] : ()
+method fmt in Store : fmt::Result for fmt::Display {}
+    parameter self : &self
+    parameter f : &mut fmt::Formatter<'_>
+method from in Unit +static : Self for From<u8> {}
+    parameter value : u8
+method from in Unit +static : Self for From<u16> {}
+    parameter value : u16
+type_alias Out in &T : T::Out for Visitor
+field LIMIT in &T +const : u8 for Visitor
+interface Visitor [public] +unsafe <T=u8> extends Send; 'static {}
+type_alias Out in Visitor
+field LIMIT in Visitor +const : u8
+method visit in Visitor : Self::Out
+    parameter self : &self
+    parameter value : T
+method make in Visitor +static : Self {}
+function call [public]
+    parameter x : i32
+    parameter - +variadic
+variable COUNT [private] +mutable +static : u32
+type_alias Callback [private] <T> : Box<dyn Fn(&str)->Result<(),T>+Send+'static>
+variable NAME [public] +static : &str
+variable QUOTE [private] +const : char
+module inner [private] {}
+function shown in inner [public] : ! {}
+function hidden in inner [private] : impl Fn(u8)->u8 {}
+module elsewhere [public]

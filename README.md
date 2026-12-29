@@ -34,7 +34,7 @@ code-only vocabulary has nothing to say about them — yet config, IaC and docs 
 share of a real diff.
 
 **Names live in a separate structure.** `declarations` lists the classes, functions, fields and
-parameters of a Python, Java or TypeScript file, with owner, signature and modifiers. It holds
+parameters of a Python, Java, TypeScript or Rust file, with owner, signature and modifiers. It holds
 names, so it is never part of the UAST:
 
 ```rust

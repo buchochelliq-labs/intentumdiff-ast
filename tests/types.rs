@@ -12,7 +12,12 @@ use intentumdiff_ast::declarations::{
     TypeRef,
 };
 
-const EDITED: &[(&str, &str)] = &[("python", "py"), ("java", "java"), ("typescript", "ts")];
+const EDITED: &[(&str, &str)] = &[
+    ("python", "py"),
+    ("java", "java"),
+    ("typescript", "ts"),
+    ("rust", "rs"),
+];
 
 fn version(language: &str, extension: &str, which: &str) -> Declarations {
     let source = format!("type_edits/{which}.{extension}");
@@ -112,7 +117,8 @@ fn show(t: &TypeRef) -> String {
         CoreKind::Tuple => format!("tuple({})", list(arguments)),
         CoreKind::Function => {
             let result = result.as_deref().map(show).unwrap_or_default();
-            format!("fn({}) -> {result}", list(arguments))
+            let name = if name.is_empty() { "fn" } else { name };
+            format!("{name}({}) -> {result}", list(arguments))
         }
         CoreKind::Union => format!("union({})", list(arguments)),
         CoreKind::Intersection => format!("intersection({})", list(arguments)),
@@ -122,6 +128,13 @@ fn show(t: &TypeRef) -> String {
     t.operators.iter().rev().fold(core, |inner, operator| {
         let operator = match operator {
             Operator::Nullable => "nullable",
+            Operator::Reference => "reference",
+            Operator::Pointer => "pointer",
+            Operator::Mutable => "mutable",
+            Operator::Const => "const",
+            Operator::Lifetime(name) => name,
+            Operator::Length(length) => length,
+            Operator::Dynamic => "dynamic",
             Operator::Optional => "optional",
             Operator::Readonly => "readonly",
             Operator::Array => "array",
