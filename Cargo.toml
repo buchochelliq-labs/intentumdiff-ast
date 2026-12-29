@@ -17,4 +17,5 @@ categories = ["development-tools", "parser-implementations"]
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-serde_json = "1"
+# `unbounded_depth`: recorded parser trees nest deeper than the default limit.
+serde_json = { version = "1", features = ["unbounded_depth"] }

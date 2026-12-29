@@ -33,6 +33,10 @@ pub mod skeleton;
 pub mod structural;
 pub mod token;
 
+// Holds names, unlike everything above: nothing here is ever added to a UastNode.
+pub mod declarations;
+pub use declarations::{declarations, Declaration, Declarations, PositionedTree};
+
 pub use category::{categorize, categorize_with_head, is_wrapper_type, Category};
 pub use role::{roles_for_native, Role};
 pub use skeleton::skeleton;

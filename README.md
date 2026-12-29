@@ -33,6 +33,15 @@ with attributes; Markdown is headings and paragraphs. None of those are function
 code-only vocabulary has nothing to say about them — yet config, IaC and docs are a large
 share of a real diff.
 
+**Names live in a separate structure.** `declarations` lists the classes, functions, fields and
+parameters of a Python, Java or TypeScript file, with owner, signature and modifiers. It holds
+names, so it is never part of the UAST:
+
+```rust
+let found = declarations(&tree, source, "java")?;   // tree: PositionedTree
+found.items[1].knows(Field::Throws);                // "none" and "not known" are different
+```
+
 **Configurable token carriage.** Structure is always safe to share; literal source text is
 not. `TokenPolicy` is per-category and defaults to carrying *nothing*, so you choose exactly
 how much a downstream consumer (an LLM, say) can see:

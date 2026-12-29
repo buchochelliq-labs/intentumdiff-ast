@@ -1,0 +1,23 @@
+module -
+function plain [public] : void {}
+enum Flags [private] {}
+enum_member None in Flags [public]
+enum_member Read in Flags [public]
+enum_member Write in Flags [public]
+enum_member All in Flags [public]
+variable comment [private] +const
+variable other [private] +const
+type_alias Loose [public] : "a"|"b"
+class Bare [private] {}
+field first in Bare [public]
+field second in Bare [public] +readonly +static
+field third in Bare [public]
+field async in Bare [public]
+field fourth in Bare [public] +optional : string
+field readonly in Bare [public]
+field fifth in Bare [public]
+variable a [public] +const
+variable b [private] +const
+variable literal [private] +const
+variable c [private] +const
+variable d [private] +const

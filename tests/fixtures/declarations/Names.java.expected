@@ -1,0 +1,11 @@
+module -
+class Names [internal] {}
+field identifier in Names [internal] : int
+field next in Names [internal] : int
+field first in Names [internal] : long
+field identifier in Names [internal] : long
+field plain in Names [internal] : byte
+field other in Names [internal] : byte
+method method in Names [internal] : void {}
+    parameter identifier : int
+    parameter rest +variadic : String
