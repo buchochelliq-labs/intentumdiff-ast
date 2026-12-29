@@ -39,3 +39,6 @@
 ["string | undefined | null", "string | null | undefined", "same"]
 ["`${A}${B}`", "`${A}${C}`", "core"]
 ["null | undefined", "null", "core"]
+["string | (null | undefined)", "string", "operators"]
+["string | (null | undefined)", "string | null | undefined", "same"]
+["(null | undefined) | A | B", "A | B", "operators"]

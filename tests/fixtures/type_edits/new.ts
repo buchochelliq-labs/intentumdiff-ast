@@ -42,6 +42,9 @@ class Fields {
   f38: string | null | undefined = null;
   f39: `${A}${C}` = null;
   f40: null = null;
+  f41: string = null;
+  f42: string | null | undefined = null;
+  f43: A | B = null;
 }
 function g0(p: string): string {}
 function g1(p: string[]): string[] {}
@@ -88,3 +91,6 @@ function g37(p: [number, A]): [number, A] {}
 function g38(p: string | null | undefined): string | null | undefined {}
 function g39(p: `${A}${C}`): `${A}${C}` {}
 function g40(p: null): null {}
+function g41(p: string): string {}
+function g42(p: string | null | undefined): string | null | undefined {}
+function g43(p: A | B): A | B {}

@@ -38,3 +38,6 @@ a=>void => fn(unknown ) -> void
 string|undefined|null => nullable optional string
 `${A}${B}` => unknown `${A}${B}`
 null|undefined => union(literal null, literal undefined)
+string|(null|undefined) => nullable optional string
+string|(null|undefined) => nullable optional string
+(null|undefined)|A|B => nullable optional union(A, B)

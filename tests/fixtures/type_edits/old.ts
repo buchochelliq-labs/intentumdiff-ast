@@ -40,6 +40,9 @@ class Fields {
   f38: string | undefined | null = null;
   f39: `${A}${B}` = null;
   f40: null | undefined = null;
+  f41: string | (null | undefined) = null;
+  f42: string | (null | undefined) = null;
+  f43: (null | undefined) | A | B = null;
 }
 function g0(p: number): number {}
 function g1(p: readonly string[]): readonly string[] {}
@@ -82,3 +85,6 @@ function g37(p: [number, A?]): [number, A?] {}
 function g38(p: string | undefined | null): string | undefined | null {}
 function g39(p: `${A}${B}`): `${A}${B}` {}
 function g40(p: null | undefined): null | undefined {}
+function g41(p: string | (null | undefined)): string | (null | undefined) {}
+function g42(p: string | (null | undefined)): string | (null | undefined) {}
+function g43(p: (null | undefined) | A | B): (null | undefined) | A | B {}

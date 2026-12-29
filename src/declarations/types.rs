@@ -463,7 +463,7 @@ impl Reader<'_> {
                 _ => None,
             }
         };
-        let mut operators: Vec<_> = members.iter().filter_map(absent).collect();
+        let mut operators = Vec::new();
         // `A | (B | null)` is `A | B | null`: a union inside a union adds its members to the
         // outer one, and "or nothing" said about one member holds for the whole.
         let members: Vec<TypeRef> = members
@@ -479,6 +479,8 @@ impl Reader<'_> {
                 }
             })
             .collect();
+        // Only now: a nested `null | undefined` arrives here as members too.
+        operators.extend(members.iter().filter_map(absent));
         operators.sort_unstable();
         operators.dedup();
         let mut rest: Vec<TypeRef> = members
