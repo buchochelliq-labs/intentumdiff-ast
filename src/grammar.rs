@@ -174,6 +174,9 @@ pub(crate) fn language_category(native: &str, language: &str) -> Option<Category
         ("asciidoc", "attribute_entry") => KeyValuePair,
         ("asciidoc", "listing_block") => CodeBlock,
 
+        // `text` is too short to be common: elsewhere it may be a type or a keyword.
+        ("vue" | "svelte" | "astro" | "latex", "text") => Text,
+
         ("clojure" | "elixir", "source") => File,
         ("haskell", "haskell") => File,
         ("squirrel", "script") => File,
@@ -344,6 +347,7 @@ pub(crate) fn common_category(native: &str) -> Category {
         | "style_element"
         | "script_element" => Element,
         "jsx_attribute" => Attribute,
+        "jsx_text" => Text,
 
         "translation_unit"
         | "compilation_unit"
@@ -847,6 +851,7 @@ mod tests {
             ("java", "name"),
             ("haskell", "select"),
             ("ocaml", "type"),
+            ("sql", "text"),
         ] {
             assert_eq!(
                 categorize(native, language),

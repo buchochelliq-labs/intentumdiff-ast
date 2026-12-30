@@ -93,13 +93,16 @@ pub enum Category {
     ResourceBlock,
     /// The title line of a document section. The [`Category::Section`] is what it heads.
     Heading,
+    /// A run of text between tags or commands (JSX, Vue, Svelte, Astro, LaTeX). It may be a word
+    /// or many lines, so it is not a [`Category::Paragraph`].
+    Text,
     /// No category applies. Carries `native_type` so a consumer can still reason about it.
     Unknown,
 }
 
 impl Category {
     /// Every category, for policies that need to enumerate.
-    pub const ALL: [Category; 46] = [
+    pub const ALL: [Category; 47] = [
         Category::FunctionDeclaration,
         Category::ClassDeclaration,
         Category::Conditional,
@@ -145,6 +148,7 @@ impl Category {
         Category::Comment,
         Category::ResourceBlock,
         Category::Heading,
+        Category::Text,
         Category::Unknown,
     ];
 

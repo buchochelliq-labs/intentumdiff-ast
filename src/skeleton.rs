@@ -89,6 +89,7 @@ fn tag(category: Category) -> &'static str {
         Category::Comment => "comment",
         Category::ResourceBlock => "resource",
         Category::Heading => "heading",
+        Category::Text => "text",
         Category::Unknown => "_",
         // Deliberately EXHAUSTIVE, no catch-all. #[non_exhaustive] only binds downstream
         // crates, so within this one the compiler can enforce that every new category is
@@ -117,6 +118,7 @@ fn is_salient(category: Category) -> bool {
             | Category::Cast
             | Category::Annotation
             | Category::Comment
+            | Category::Text
     )
 }
 
