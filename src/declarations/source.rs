@@ -235,6 +235,8 @@ impl<'s> Reader<'s> {
                 // A line continuation.
                 at += 1;
                 continue;
+            } else if let Some(len) = self.rust_word(rest) {
+                (TokenKind::Word, len)
             } else if let Some(len) = self.string(rest) {
                 (TokenKind::String, len)
             } else if c.is_ascii_digit() {
@@ -245,7 +247,7 @@ impl<'s> Reader<'s> {
                     .unwrap_or(rest.len() - c.len_utf8());
                 (TokenKind::Word, c.len_utf8() + tail)
             } else {
-                let len = ["...", "=>", "->", "**"]
+                let len = ["...", "=>", "->", "**", "::"]
                     .iter()
                     .find(|p| rest.starts_with(**p))
                     .map_or(c.len_utf8(), |p| p.len());
@@ -270,11 +272,60 @@ impl<'s> Reader<'s> {
         if rest.starts_with("//") {
             return line();
         }
-        rest.starts_with("/*")
-            .then(|| rest[2..].find("*/").map_or(rest.len(), |i| i + 4))
+        if !rest.starts_with("/*") {
+            return None;
+        }
+        if self.language != Language::Rust {
+            return Some(rest[2..].find("*/").map_or(rest.len(), |i| i + 4));
+        }
+        // Rust's block comments nest.
+        let (mut at, mut depth) = (2, 1);
+        while depth > 0 {
+            let open = rest[at..].find("/*").unwrap_or(usize::MAX);
+            let Some(close) = rest[at..].find("*/") else {
+                return Some(rest.len());
+            };
+            if open < close {
+                depth += 1;
+                at += open + 2;
+            } else {
+                depth -= 1;
+                at += close + 2;
+            }
+        }
+        Some(at)
+    }
+
+    /// A lifetime, or a raw identifier such as `r#type`.
+    fn rust_word(&self, rest: &str) -> Option<usize> {
+        if self.language != Language::Rust {
+            return None;
+        }
+        let word = |text: &str| text.find(|c| !is_word(c)).unwrap_or(text.len());
+        if let Some(name) = rest.strip_prefix('\'') {
+            let len = word(name);
+            // `'a'` is a character.
+            return (len > 0 && !name[len..].starts_with('\'')).then_some(1 + len);
+        }
+        let name = rest.strip_prefix("r#")?;
+        let len = word(name);
+        (len > 0).then_some(2 + len)
     }
 
     fn string(&self, rest: &str) -> Option<usize> {
+        if self.language == Language::Rust {
+            // `r"…"` and `r#"…"#`, also as bytes or a C string.
+            let raw = rest.trim_start_matches(['b', 'c']);
+            if let Some(body) = raw.strip_prefix('r') {
+                let hashes = body.bytes().take_while(|b| *b == b'#').count();
+                if rest.len() - raw.len() <= 1 && body[hashes..].starts_with('"') {
+                    let close = format!("\"{}", "#".repeat(hashes));
+                    let from = rest.len() - body.len() + hashes + 1;
+                    let end = rest[from..].find(&close);
+                    return Some(end.map_or(rest.len(), |i| from + i + close.len()));
+                }
+            }
+        }
         let prefix = if self.language == Language::Python {
             let n = rest
                 .bytes()
@@ -285,6 +336,8 @@ impl<'s> Reader<'s> {
             } else {
                 0
             }
+        } else if self.language == Language::Rust {
+            usize::from(rest.starts_with(['b', 'c']))
         } else {
             0
         };
@@ -298,7 +351,9 @@ impl<'s> Reader<'s> {
             return None;
         }
         let triple: String = [quote; 3].iter().collect();
-        let close = if self.language != Language::TypeScript && body.starts_with(&triple) {
+        let close = if !matches!(self.language, Language::TypeScript | Language::Rust)
+            && body.starts_with(&triple)
+        {
             triple
         } else {
             quote.to_string()
@@ -410,18 +465,27 @@ impl<'s> Reader<'s> {
                     let at = open[level];
                     open.truncate(level);
                     if kept.last().is_some_and(|(_, t)| t == ",") {
-                        // In Python `(1,)` is a tuple and `(1)` is not, so a lone element
+                        // In Python and Rust `(1,)` is a tuple and `(1)` is not, so a lone element
                         // keeps its comma unless this is the argument list of a call.
                         let call = token.text == ")" && at > 0 && kept[at - 1].0 == TokenKind::Word;
                         let several = kept[at + 1..kept.len() - 1].iter().any(|(_, t)| t == ",");
-                        if self.language != Language::Python || call || several {
+                        let tuples = match self.language {
+                            Language::Python => true,
+                            Language::Rust => token.text == ")",
+                            _ => false,
+                        };
+                        if !tuples || call || several {
                             kept.pop();
                         }
                     }
                 }
             }
             let text = match token.kind {
-                TokenKind::String if self.language != Language::Java => requote(token.text),
+                TokenKind::String
+                    if matches!(self.language, Language::Python | Language::TypeScript) =>
+                {
+                    requote(token.text)
+                }
                 // Object types separate members with either, and formatters pick one.
                 _ if script && token.text == ";" && innermost.as_deref() == Some("{") => ",".into(),
                 _ => token.text.to_owned(),
@@ -736,9 +800,37 @@ mod tests {
     }
 
     #[test]
+    fn rust_has_its_own_strings_comments_and_lifetimes() {
+        let tokens = |source: &str| -> Vec<String> {
+            let reader = Reader::new(source, Language::Rust);
+            let tokens = reader.tokens(0, source.len());
+            tokens.iter().map(|t| t.text.to_owned()).collect()
+        };
+        assert_eq!(tokens("&'a str"), ["&", "'a", "str"]);
+        assert_eq!(tokens(r"'a' '\'' b'x' , "), ["'a'", r"'\''", "b'x'", ","]);
+        assert_eq!(tokens(r##"r#"a"b"# r"\" br#"x"# ;"##).len(), 4);
+        assert_eq!(tokens("r#type: T"), ["r#type", ":", "T"]);
+        assert_eq!(tokens("a /* b /* c */ d */ e // f"), ["a", "e"]);
+        assert_eq!(tokens("std::io"), ["std", "::", "io"]);
+    }
+
+    #[test]
     fn an_unterminated_string_or_comment_ends_the_text() {
-        for source in ["'abc", "/* abc", "a 'b\\", "@", "é'"] {
-            for language in [Language::Python, Language::Java, Language::TypeScript] {
+        for source in [
+            "'abc",
+            "/* abc",
+            "r#\"abc",
+            "/* a /* b */",
+            "a 'b\\",
+            "@",
+            "é'",
+        ] {
+            for language in [
+                Language::Python,
+                Language::Java,
+                Language::TypeScript,
+                Language::Rust,
+            ] {
                 let reader = Reader::new(source, language);
                 let last = reader.tokens(0, source.len()).last().map_or(0, |t| t.end);
                 assert!(last <= source.len());

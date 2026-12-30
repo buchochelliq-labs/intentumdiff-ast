@@ -1,6 +1,6 @@
 # Declarations, types and refactorings: draft spec v1
 
-Status: draft for review, 25 December 2026. Sections 4 and 5 are implemented for Python, Java and TypeScript in `src/declarations`. Nothing else is. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
+Status: draft for review, 25 December 2026. Sections 4 and 5 are implemented for Python, Java, TypeScript and Rust in `src/declarations`. Nothing else is. Extends [SPEC.md](SPEC.md) (UAST Schema v0).
 
 ## 1. Purpose
 
@@ -61,6 +61,7 @@ Missing detail in one language must not produce a wrong answer in the next layer
   "type": { /* section 5; the return type of a callable */ },
   "supertypes": [ /* types */ ],
   "throws": [ /* types */ ],
+  "implements": { /* type */ },   // the trait whose impl block holds this member
   "body": { "start_line": 3, "start_col": 4, "end_line": 6, "end_col": 5 },
   "function": null,               // the function a field or variable is bound to
   "position": { "start_line": 2, "start_col": 2, "end_line": 6, "end_col": 5 },
@@ -73,7 +74,7 @@ Rules:
 
 1. A field that cannot be filled is absent from `known`. Absent means "not known", never "none".
 2. Free functions belong to a `module` declaration, so moves between modules and classes use one rule. The first declaration in a list is always the file.
-3. An `impl` block, extension or partial class adds members to the type it names. No language with these is implemented yet.
+3. An `impl` block, extension or partial class adds members to the type it names, wherever the block is. `implements` tells members of the same name apart.
 4. Positions keep the engine's convention: rows from 0, columns in UTF-8 bytes from 0.
 5. The text of a type is normalised. Layout, comments, trailing commas and quote style do not change it. Anything else does.
 6. Default values are not carried. The modifier `defaulted` says that there is one.
@@ -81,19 +82,21 @@ Rules:
 
 ### What each language can fill
 
-| Field | Python | Java | TypeScript |
-| --- | --- | --- | --- |
-| `visibility` | By naming convention. Not for `__x__` names or locals | Yes, with the language's defaults. Not for local classes | Yes. Not for locals, or the top level of a file without imports or exports |
-| `modifiers` | Functions and parameters | Yes | Yes |
-| `annotations` | Classes and functions | Yes | Classes, members and parameters |
-| `type_parameters` | Yes | Yes | Yes |
-| `parameters` | Yes | Yes. Not for a compact constructor | Yes |
-| `type` | Yes | Yes | Yes. Not for a name inside a typed pattern |
-| `supertypes` | Yes, without keyword arguments | Yes | Yes |
-| `throws` | Never: the language cannot say | Yes | Never: the language cannot say |
-| `function` | Lambdas | No | Function and arrow expressions |
+| Field | Python | Java | TypeScript | Rust |
+| --- | --- | --- | --- | --- |
+| `visibility` | By naming convention. Not for `__x__` names or locals | Yes, with the language's defaults. Not for local classes | Yes. Not for locals, or the top level of a file without imports or exports | Yes. Not in traits or their `impl` blocks, where the trait decides, nor for locals |
+| `modifiers` | Functions and parameters | Yes | Yes | Functions, parameters, constants and traits |
+| `annotations` | Classes and functions | Yes | Classes, members and parameters | Yes: attributes |
+| `type_parameters` | Yes | Yes | Yes | Yes, without `where` clauses |
+| `parameters` | Yes | Yes. Not for a compact constructor | Yes | Yes |
+| `type` | Yes | Yes | Yes. Not for a name inside a typed pattern | Yes |
+| `supertypes` | Yes, without keyword arguments | Yes | Yes | Traits only. A type can be given a trait in any file |
+| `throws` | Never: the language cannot say | Yes | Never: the language cannot say | Never: errors are in the return type |
+| `function` | Lambdas | No | Function and arrow expressions | No |
 
-Not listed: local variables, unbound lambdas, members of object literals and object types, TypeScript call, construct and index signatures, and Python attributes assigned through `self`.
+In Rust a struct or union is a `class`, a trait is an `interface`, and an associated constant is a `field`. The fields of a tuple are named `0`, `1` and so on, as in the language.
+
+Not listed: local variables, unbound lambdas, members of object literals and object types, TypeScript call, construct and index signatures, Python attributes assigned through `self`, and in Rust macros, `where` clauses, the parameters of an `impl` block and the name of a calling convention.
 
 ## 5. Types
 
@@ -104,7 +107,9 @@ A type is a **core** inside zero or more **operators**. RefactoringMiner's Decem
   "text": "List<String>[]",
   "position": { },
   "operators": ["array"],              // outermost first: nullable | optional | readonly |
-                                       // array | variadic
+                                       // array | variadic | reference | pointer | mutable |
+                                       // const | dynamic | opaque |
+                                       // { "lifetime": "'a" } | { "length": "4" }
   "core": {
     "kind": "named",                   // named | tuple | function | union | intersection |
                                        // literal | unknown
@@ -115,7 +120,7 @@ A type is a **core** inside zero or more **operators**. RefactoringMiner's Decem
 }
 ```
 
-`reference`, `pointer`, `const` and `volatile` are operators for languages that are not implemented yet.
+`&'a mut [T; 4]` is `reference`, `lifetime`, `mutable`, `array` and `length` around `T`. `volatile` is an operator for languages that are not implemented yet.
 
 Rules:
 
@@ -125,7 +130,9 @@ Rules:
 4. Spellings are equal only within one language, and only by these rules:
    - Python: `Optional[X]`, `X | None` and `Union[X, None]`, also with `typing.` in front. A quoted name such as `"Item"` equals `Item`.
    - TypeScript: the place of `null` and `undefined` in a union. Labels in tuples and parameter names in function types do not count.
-   - Both: a union inside a union, and parentheses that only group.
+   - Rust: names of parameters in function types do not count.
+   - Python and TypeScript: a union inside a union.
+   - All: parentheses that only group.
    - The order of the other members of a union counts. So do names: `List` and `list` differ, and so do `Date` and `java.util.Date`.
 
 ### What stays unknown
@@ -135,6 +142,7 @@ Rules:
 | Python | Calls and other expressions, quoted text that is more than a name, the values in `Annotated` |
 | Java | Arrays of a primitive type other than `boolean`, until a component is pinned that keeps them. Annotated types |
 | TypeScript | Object types, `keyof`, `typeof`, indexed, conditional and mapped types, type predicates, template strings with a type in them, functions with type parameters |
+| Rust | Qualified paths such as `<T as X>::Y`, `for<'a>` types, function pointers with a calling convention or `unsafe`, macros, `?Sized` |
 
 ## 6. Mapping
 
